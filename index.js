@@ -68,7 +68,7 @@ function profile(member, requester) {
   const roleLabel = topRole ? " [ " + topRole.name + " ]" : "";
   const inviteEmoji = "[:invite:](https://cdn.discordapp.com/emojis/1546356482369654815.webp?size=44)";
   const description =
-    "**" + displayName + roleLabel + "** has **" + s.invites + "** invites\n" +
+    "**" + displayName + roleLabel + "** has **" + s.invites + "** invites\n\n" +
     "**Joins :** " + s.joins + "\n" +
     "**Left :** **" + s.leaves + "**\n" +
     "**Fake :** **" + s.fake + "**\n" +
