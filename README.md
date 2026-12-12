@@ -27,6 +27,14 @@ Discord.js v14 bot with invite tracking, invitee lists, paginated leaderboards, 
 
 All configuration, add, and clear commands require Manage Server or Administrator. Once an invite-command channel is configured, ordinary members can use commands only there; administrators can use commands in any channel.
 
+## Invite command aliases
+- `-i` and `-i @user` — prefix invite statistics.
+- `/i [user]` — slash alias for the prefix command.
+- `/invite [user]` — slash command to check your invites or another member's.
+- `/leaderboard invites` — slash leaderboard.
+- `-addinvites @user [amount]` and `/addinvites user amount` — staff-only manual invite credit.
+- `-clearinvites @user` and `/clearinvites user` — staff-only reset.
+
 ## Verification setup
 1. Run `/setting unverified-role` and select the role given to new human members.
 2. Run `/setting member-role` and select the member role.
