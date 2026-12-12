@@ -308,6 +308,18 @@ function panelCategory(guildId, category) {
   const back = new ButtonBuilder().setCustomId("panel_home").setLabel("← Main panel").setStyle(ButtonStyle.Secondary);
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(back)] };
 }
+async function sendVerificationPanel(channel, cfg) {
+  const embed = new EmbedBuilder().setColor(embedColor(channel.guild.id))
+    .setTitle(cfg.verificationTitle || "Server Verification")
+    .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
+  const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member")
+    .setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
+  if (cfg.verifyWebhookChannelId === channel.id && cfg.verifyWebhookId && cfg.verifyWebhookToken) {
+    const webhook = await client.fetchWebhook(cfg.verifyWebhookId, cfg.verifyWebhookToken);
+    return webhook.send({ username: cfg.verifyWebhookName || "Verify Bot", embeds: [embed], components: [row] });
+  }
+  return channel.send({ embeds: [embed], components: [row] });
+}
 async function savePanelSetting(interaction, setting, value) {
   const configKeys = {
     prefix: "prefix", "embed-color": "embedColor", "admin-role": "inviteAdminRoleId",
@@ -335,12 +347,7 @@ async function savePanelSetting(interaction, setting, value) {
   if (setting === "verify-channel") {
     const channel = await interaction.guild.channels.fetch(value);
     const cfg = gd(interaction.guildId).config;
-    const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId))
-      .setTitle(cfg.verificationTitle || "Server Verification")
-      .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
-    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member")
-      .setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
-    await channel.send({ embeds: [embed], components: [row] });
+    await sendVerificationPanel(channel, cfg);
     message += " Verification panel posted in " + channel.toString() + ".";
   }
   if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...await panelHome(interaction.guildId, interaction.guild), ephemeral: true });
@@ -367,6 +374,10 @@ function buildCommands() {
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
+  const rename = new SlashCommandBuilder().setName("rename").setDescription("Set a custom display name for verification messages in one channel")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption(o => o.setName("name").setDescription("Name shown on verification messages").setRequired(true).setMaxLength(80))
+    .addChannelOption(o => o.setName("channel").setDescription("Your configured verification channel").addChannelTypes(ChannelType.GuildText).setRequired(true));
   const verify = new SlashCommandBuilder().setName("verify").setDescription("Set up the server verification system")
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addSubcommand(s => s.setName("setup").setDescription("Set the verification channel and roles, then post the Verify panel")
@@ -374,7 +385,7 @@ function buildCommands() {
       .addRoleOption(o => o.setName("unverified_role").setDescription("Role new members receive before verifying").setRequired(true))
       .addRoleOption(o => o.setName("member_role").setDescription("Role members receive after verifying").setRequired(true))
       .addRoleOption(o => o.setName("verified_role").setDescription("Optional extra role after verification").setRequired(false)));
-  return [invite, list, board, add, clear, panel, setup, verify].map(x => x.toJSON());
+  return [invite, list, board, add, clear, panel, setup, rename, verify].map(x => x.toJSON());
 }
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
@@ -540,6 +551,33 @@ client.on("interactionCreate", async interaction => {
       await save();
       return interaction.reply({ content: "Member invite commands are now restricted to " + channel.toString() + ". Administrators can use them anywhere.", ephemeral: true });
     }
+    if (name === "rename") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use /rename.", ephemeral: true });
+      const displayName = interaction.options.getString("name", true).trim();
+      const channel = interaction.options.getChannel("channel", true);
+      const cfg = gd(interaction.guildId).config;
+      if (!cfg.verifyChannelId || cfg.verifyChannelId !== channel.id) {
+        return interaction.reply({ content: "That channel is not your configured verification channel. Run /verify setup first, then use /rename in that same channel.", ephemeral: true });
+      }
+      if (!channel.permissionsFor(interaction.guild.members.me)?.has(PermissionFlagsBits.ManageWebhooks)) {
+        return interaction.reply({ content: "I need the Manage Webhooks permission in " + channel.toString() + ".", ephemeral: true });
+      }
+      const oldWebhook = cfg.verifyWebhookId && cfg.verifyWebhookToken
+        ? await client.fetchWebhook(cfg.verifyWebhookId, cfg.verifyWebhookToken).catch(() => null)
+        : null;
+      const webhook = oldWebhook
+        ? await oldWebhook.edit({ name: displayName, reason: "Update verification message display name" })
+        : await channel.createWebhook({ name: displayName, reason: "Custom name for verification messages" });
+      cfg.verifyWebhookId = webhook.id;
+      cfg.verifyWebhookToken = webhook.token || cfg.verifyWebhookToken;
+      cfg.verifyWebhookName = displayName;
+      cfg.verifyWebhookChannelId = channel.id;
+      await save();
+      return interaction.reply({
+        content: "Done! Verification messages in " + channel.toString() + " will appear as **" + displayName + "**. Run /verify setup again in this channel to post the verification panel with the new name. Other channels keep the normal bot name.",
+        ephemeral: true
+      });
+    }
     if (name === "verify" && interaction.options.getSubcommand() === "setup") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use /verify setup.", ephemeral: true });
       const channel = interaction.options.getChannel("channel", true);
@@ -552,12 +590,7 @@ client.on("interactionCreate", async interaction => {
       cfg.memberRoleId = memberRole.id;
       cfg.verifiedRoleId = verifiedRole?.id || null;
       await save();
-      const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId))
-        .setTitle(cfg.verificationTitle || "Server Verification")
-        .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
-      const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member")
-        .setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
-      await channel.send({ embeds: [embed], components: [row] });
+      await sendVerificationPanel(channel, cfg);
       return interaction.reply({ content: "Verification is set up! The Verify panel was posted in " + channel.toString() + ".\nNew human members receive " + unverifiedRole.toString() + " and get " + memberRole.toString() + (verifiedRole ? " + " + verifiedRole.toString() : "") + " after clicking Verify.", ephemeral: true });
     }
   } catch (error) {
