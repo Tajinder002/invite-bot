@@ -293,6 +293,10 @@ client.on("interactionCreate", async interaction => {
     }
     if (!interaction.isChatInputCommand()) return;
     const name = interaction.commandName;
+    const configuredChannel = gd(interaction.guildId).config.inviteCommandChannelId;
+    if (configuredChannel && interaction.channelId !== configuredChannel && !adminOnly(interaction)) {
+      return interaction.reply({ content: "Commands are available in <#" + configuredChannel + "> only. Administrators can use commands anywhere.", ephemeral: true });
+    }
     if (name === "i") {
       const target = await memberFrom(interaction.guild, interaction.options.getUser("user") || interaction.user);
       if (!target) return interaction.reply({ content: "Member not found.", ephemeral: true });
@@ -365,9 +369,7 @@ client.on("messageCreate", async message => {
   const args = message.content.slice(PREFIX.length).trim().split(/\\s+/);
   const cmd = (args.shift() || "").toLowerCase();
   const cfg = gd(message.guild.id).config;
-  const inviteCommands = ["i", "invitelist", "leaderboard"];
-  if (cfg.inviteCommandChannelId && inviteCommands.includes(cmd) &&
-      message.channel.id !== cfg.inviteCommandChannelId && !isStaffMessage(message)) {
+  if (cfg.inviteCommandChannelId && message.channel.id !== cfg.inviteCommandChannelId && !isStaffMessage(message)) {
     return message.reply("Use invite commands in <#" + cfg.inviteCommandChannelId + ">.");
   }
   if (cmd === "i" || cmd === "invitelist") {
