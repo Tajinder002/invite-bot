@@ -242,7 +242,7 @@ async function onJoin(member) {
           name: member.guild.name + " • MEMBER ACTIVITY",
           iconURL: member.guild.iconURL({ extension: "png", size: 128 }) || undefined
         })
-        .setTitle(cfg.joinLogTitle || status)
+        .setTitle(cfg.joinLogTitle || "WELCOME")
         .setDescription(customMessage + "\n\n" + status)
         .setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
         .addFields(
