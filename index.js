@@ -172,8 +172,8 @@ async function onJoin(member) {
     await save();
     const logChannel = cfg.logChannelId && member.guild.channels.cache.get(cfg.logChannelId);
     if (logChannel?.isTextBased()) {
-      const embed = new EmbedBuilder().setColor(0x2dd4bf).setTitle("Invite log")
-        .setDescription("<@" + member.id + "> joined.\n" + (invite?.inviter ? "Invited by <@" + invite.inviter + ">" : "Invite used: unknown"))
+      const embed = new EmbedBuilder().setColor(embedColor(member.guild.id)).setTitle(cfg.joinLogTitle || "Invite log")
+        .setDescription((cfg.joinLogText || "<@{member}> joined.\\n{inviter}").replaceAll("{member}", member.id).replaceAll("{inviter}", invite?.inviter ? "Invited by <@" + invite.inviter + ">" : "Invite used: unknown"))
         .setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
         .addFields(
           { name: "Joins", value: String(u.joins), inline: true },
@@ -373,9 +373,9 @@ client.on("interactionCreate", async interaction => {
       const [key, value] = keys[sub];
       if (sub === "verify-channel") {
         const cfg = gd(interaction.guildId).config; cfg[key] = value; await save();
-        const embed = new EmbedBuilder().setColor(0x2dd4bf).setTitle("Server Verification")
+        const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId)).setTitle(cfg.verificationTitle || "Server Verification")
           .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
-        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member").setLabel("Verify").setStyle(ButtonStyle.Success));
+        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member").setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
         await channel.send({ embeds: [embed], components: [row] });
         return interaction.reply({ content: "Verification channel saved and verification panel posted in " + channel.toString() + ".", ephemeral: true });
       }
