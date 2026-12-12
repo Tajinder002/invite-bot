@@ -13,6 +13,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "invites.json");
 const PAGE_SIZE = 10;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
+const THREE_MONTHS = 90 * 24 * 60 * 60 * 1000;
 if (!TOKEN) { console.error("Set DISCORD_TOKEN."); process.exit(1); }
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -39,9 +40,12 @@ function gd(id) {
 }
 function ud(gid, uid) {
   const users = gd(gid).users;
-  users[uid] ??= { invites: 0, joins: 0, leaves: 0, fake: 0, rejoins: 0, active: false, lastLeave: 0, invitedBy: null, joinTimes: [], rejoinTimes: [] };
+  users[uid] ??= { invites: 0, joins: 0, leaves: 0, fake: 0, rejoins: 0, active: false, lastLeave: 0, invitedBy: null, joinTimes: [], rejoinTimes: [], countedInviteActive: false, fakeInviteCounted: false, isFakeInvite: false };
   const u = users[uid];
   u.joinTimes ??= []; u.rejoinTimes ??= [];
+  u.countedInviteActive ??= false;
+  u.fakeInviteCounted ??= false;
+  u.isFakeInvite ??= false;
   return u;
 }
 function prefixFor(guildId) { return gd(guildId).config.prefix || PREFIX; }
@@ -55,7 +59,7 @@ function canManageInviteCredits(guildId, member) {
 function recent(list) { return (list || []).filter(t => Date.now() - t <= WEEK).length; }
 function getStats(gid, uid) {
   const u = ud(gid, uid);
-  return { invites: Math.max(0, u.invites), joins: u.joins, leaves: u.leaves, fake: u.fake, rejoins: recent(u.rejoinTimes) };
+  return { invites: Math.max(0, u.invites || 0), joins: u.joins || 0, leaves: u.leaves || 0, fake: u.fake || 0, rejoins: Math.max(u.rejoins || 0, (u.rejoinTimes || []).length) };
 }
 function profile(member, requester) {
   const s = getStats(member.guild.id, member.id);
@@ -72,7 +76,7 @@ function profile(member, requester) {
     "**Joins :** " + s.joins + "\n" +
     "**Left :** **" + s.leaves + "**\n" +
     "**Fake :** **" + s.fake + "**\n" +
-    "**Rejoins :** **" + s.rejoins + "** **(7d)**";
+    "**Rejoins :** **" + s.rejoins + "**";
   return new EmbedBuilder()
     .setColor(embedColor(member.guild.id))
     .setTitle(cfg.inviteTitle || "Invite log")
@@ -88,7 +92,7 @@ async function memberFrom(guild, user) {
 async function leaderboard(guild, page) {
   const rows = Object.entries(gd(guild.id).users).map(([id, u]) => ({
     id, invites: Math.max(0, u.invites || 0), joins: u.joins || 0,
-    leaves: u.leaves || 0, fake: u.fake || 0, rejoins: recent(u.rejoinTimes)
+    leaves: u.leaves || 0, fake: u.fake || 0, rejoins: Math.max(u.rejoins || 0, (u.rejoinTimes || []).length)
   })).filter(x => x.invites || x.joins || x.leaves || x.fake)
     .sort((a, b) => b.invites - a.invites || b.joins - a.joins);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -164,18 +168,50 @@ async function onJoin(member) {
   await serial(member.guild.id, async () => {
     const invite = await usedInvite(member.guild);
     const g = gd(member.guild.id), u = ud(member.guild.id, member.id), now = Date.now();
-    const rejoin = Boolean(u.lastLeave && now - u.lastLeave <= WEEK);
-    const fake = now - member.user.createdTimestamp < WEEK;
-    u.joins++; u.active = true; u.joinTimes.push(now);
-    if (rejoin) { u.rejoins++; u.rejoinTimes.push(now); }
-    if (fake) u.fake++;
-    if (invite?.inviter && !fake) {
-      u.invitedBy = invite.inviter;
-      const inviter = ud(member.guild.id, invite.inviter);
-      inviter.invites++;
-      g.invitees[invite.inviter] ??= [];
-      if (!g.invitees[invite.inviter].includes(member.id)) g.invitees[invite.inviter].push(member.id);
+
+    // Ignore duplicate join events while this member is already in the server.
+    if (u.active) return;
+
+    // Keep the original inviter on rejoin, even if Discord does not expose an invite-use increase.
+    const rejoin = Boolean(u.lastLeave);
+    const inviterId = (rejoin && u.invitedBy) ? u.invitedBy : (invite?.inviter || u.invitedBy || null);
+    const accountCreated = member.user.createdTimestamp || 0;
+    const fake = Boolean(accountCreated && now - accountCreated < THREE_MONTHS);
+
+    u.active = true;
+    u.joinTimes.push(now);
+    if (inviterId) u.invitedBy = inviterId;
+
+    if (inviterId) {
+      const inviter = ud(member.guild.id, inviterId);
+      inviter.joins = (inviter.joins || 0) + 1;
+
+      if (rejoin) {
+        inviter.rejoins = (inviter.rejoins || 0) + 1;
+        inviter.rejoinTimes.push(now);
+      }
+
+      if (fake) {
+        // Count each young account as fake once; never add it to real invites.
+        if (!u.fakeInviteCounted) {
+          inviter.fake = (inviter.fake || 0) + 1;
+          u.fakeInviteCounted = true;
+        }
+        u.isFakeInvite = true;
+        u.countedInviteActive = false;
+      } else {
+        // A returning real member becomes an active invite again after rejoining.
+        if (!u.countedInviteActive) {
+          inviter.invites = Math.max(0, inviter.invites || 0) + 1;
+          u.countedInviteActive = true;
+        }
+        u.isFakeInvite = false;
+      }
+
+      g.invitees[inviterId] ??= [];
+      if (!g.invitees[inviterId].includes(member.id)) g.invitees[inviterId].push(member.id);
     }
+
     const cfg = g.config;
     const unverified = cfg.unverifiedRoleId && member.guild.roles.cache.get(cfg.unverifiedRoleId);
     const botRole = cfg.botRoleId && member.guild.roles.cache.get(cfg.botRoleId);
@@ -185,30 +221,47 @@ async function onJoin(member) {
       await member.roles.add(unverified).catch(e => console.error("Unverified role assignment:", e.message));
     }
     await save();
+
     const logChannel = cfg.logChannelId && member.guild.channels.cache.get(cfg.logChannelId);
     if (logChannel?.isTextBased()) {
+      const creditedInviter = inviterId ? "Invited by <@" + inviterId + ">" : "Invite used: unknown";
       const embed = new EmbedBuilder().setColor(embedColor(member.guild.id)).setTitle(cfg.joinLogTitle || "Invite log")
-        .setDescription((cfg.joinLogText || "<@{member}> joined.\\n{inviter}").replaceAll("{member}", member.id).replaceAll("{inviter}", invite?.inviter ? "Invited by <@" + invite.inviter + ">" : "Invite used: unknown"))
+        .setDescription((cfg.joinLogText || "<@{member}> joined.\\n{inviter}").replaceAll("{member}", member.id).replaceAll("{inviter}", creditedInviter))
         .setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
         .addFields(
-          { name: "Joins", value: String(u.joins), inline: true },
-          { name: "Left", value: String(u.leaves), inline: true },
-          { name: "Fake", value: String(u.fake), inline: true },
-          { name: "Rejoins (7d)", value: String(recent(u.rejoinTimes)), inline: true }
+          { name: "Joins", value: String(inviterId ? ud(member.guild.id, inviterId).joins : 0), inline: true },
+          { name: "Left", value: String(inviterId ? ud(member.guild.id, inviterId).leaves : 0), inline: true },
+          { name: "Fake", value: String(inviterId ? ud(member.guild.id, inviterId).fake : 0), inline: true },
+          { name: "Rejoins", value: String(inviterId ? ud(member.guild.id, inviterId).rejoins || 0 : 0), inline: true }
         );
       logChannel.send({ embeds: [embed] }).catch(() => {});
     }
   });
 }
 async function onLeave(member) {
-  const u = ud(member.guild.id, member.id);
-  if (!u.active) return;
-  u.active = false; u.leaves++; u.lastLeave = Date.now();
-  if (u.invitedBy) {
-    const inviter = ud(member.guild.id, u.invitedBy);
-    inviter.invites = Math.max(0, inviter.invites - 1);
-  }
-  await save();
+  await serial(member.guild.id, async () => {
+    const u = ud(member.guild.id, member.id);
+    if (!u.active) return;
+
+    u.active = false;
+    u.lastLeave = Date.now();
+
+    if (u.invitedBy) {
+      const inviter = ud(member.guild.id, u.invitedBy);
+      inviter.leaves = (inviter.leaves || 0) + 1;
+
+      // Only remove an invite if this member currently contributes a real invite.
+      const countedAsReal = typeof u.countedInviteActive === "boolean"
+        ? u.countedInviteActive
+        : !u.isFakeInvite;
+      if (countedAsReal) {
+        inviter.invites = Math.max(0, (inviter.invites || 0) - 1);
+      }
+      u.countedInviteActive = false;
+    }
+
+    await save();
+  });
 }
 function adminOnly(interaction) {
   return interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
