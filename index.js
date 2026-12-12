@@ -199,11 +199,14 @@ async function setConfig(interaction, key, value) {
   return interaction.reply({ content: "Saved **" + key + "** configuration.", ephemeral: true });
 }
 function buildCommands() {
-  const invite = new SlashCommandBuilder().setName("i").setDescription("Show invite statistics")
+  const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
+    .addUserOption(o => o.setName("user").setDescription("Member to check"));
+  const shortInvite = new SlashCommandBuilder().setName("i").setDescription("Show your invite statistics")
     .addUserOption(o => o.setName("user").setDescription("Member to check"));
   const list = new SlashCommandBuilder().setName("invitelist").setDescription("List members invited by a user")
     .addUserOption(o => o.setName("user").setDescription("Inviter").setRequired(true));
-  const board = new SlashCommandBuilder().setName("leaderboard").setDescription("Show invite leaderboard");
+  const board = new SlashCommandBuilder().setName("leaderboard").setDescription("Show invite leaderboard")
+    .addSubcommand(s => s.setName("invites").setDescription("Show the invite leaderboard"));
   const add = new SlashCommandBuilder().setName("addinvites").setDescription("Add credited invites")
     .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number to add").setMinValue(1).setMaxValue(100000));
@@ -228,7 +231,7 @@ function buildCommands() {
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
-  return [invite, list, board, add, clear, setting, setup].map(x => x.toJSON());
+  return [invite, shortInvite, list, board, add, clear, setting, setup].map(x => x.toJSON());
 }
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
@@ -296,7 +299,7 @@ client.on("interactionCreate", async interaction => {
     if (configuredChannel && interaction.channelId !== configuredChannel && !adminOnly(interaction)) {
       return interaction.reply({ content: "Commands are available in <#" + configuredChannel + "> only. Administrators can use commands anywhere.", ephemeral: true });
     }
-    if (name === "i") {
+    if (name === "i" || name === "invite") {
       const target = await memberFrom(interaction.guild, interaction.options.getUser("user") || interaction.user);
       if (!target) return interaction.reply({ content: "Member not found.", ephemeral: true });
       return interaction.reply({ embeds: [profile(target, interaction.user)] });
@@ -306,7 +309,7 @@ client.on("interactionCreate", async interaction => {
       if (!target) return interaction.reply({ content: "Member not found.", ephemeral: true });
       return interaction.reply(await inviteList(interaction.guild, target, 0));
     }
-    if (name === "leaderboard") return interaction.reply(await leaderboard(interaction.guild, 0));
+    if (name === "leaderboard" && interaction.options.getSubcommand() === "invites") return interaction.reply(await leaderboard(interaction.guild, 0));
     if (name === "addinvites" || name === "clearinvites") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
       const target = interaction.options.getUser("user", true);
