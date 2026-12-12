@@ -6,7 +6,6 @@ Discord.js v14 bot with invite tracking, invitee lists, paginated leaderboards, 
 
 ### Member commands
 - `/invite [user]` — show invite statistics for yourself or another member.
-- `/i [user]` — short alias for `/invite`.
 - `/invitelist user` — list members invited by a user.
 - `/leaderboard invites` — show the invite leaderboard.
 
@@ -21,7 +20,7 @@ Discord.js v14 bot with invite tracking, invitee lists, paginated leaderboards, 
 The default prefix is `-`. The prefix can be changed in `/panel`.
 
 ### Member commands
-- `-i [@user]` — show invite statistics.
+- `-i [@user]` — show invite statistics (prefix command; still available).
 - `-invitelist [@user]` — list members invited by a user.
 - `-leaderboard invites` — show the invite leaderboard.
 
