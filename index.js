@@ -319,20 +319,30 @@ function currentSettingValue(guildId, setting) {
 function panelCategory(guildId, category) {
   const group = PANEL_CATEGORIES[category];
   if (!group) throw new Error("Unknown panel category.");
-  const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
-    .setPlaceholder("Select a setting to edit")
-    .addOptions(group.settings.map(value => ({
-      label: PANEL_SETTINGS[value].label, value, description: PANEL_SETTINGS[value].description
-    })));
+
   const lines = group.settings.map((value, index) =>
-    "`" + String(index + 1).padStart(2, "0") + "`  **" + PANEL_SETTINGS[value].label + "**\n      " + currentSettingValue(guildId, value)
+    "**" + String(index + 1).padStart(2, "0") + "  " + PANEL_SETTINGS[value].label + "**\n" +
+    "↳ " + currentSettingValue(guildId, value)
   );
   const embed = new EmbedBuilder().setColor(embedColor(guildId))
     .setTitle(group.label)
-    .setDescription(group.description + "\n\n**SETTINGS OVERVIEW**\n" + lines.join("\n\n") +
-      "\n\nSelect a setting from the menu below. Each setting explains what it changes before you save it.");
-  const back = new ButtonBuilder().setCustomId("panel_home").setLabel("← Back to main panel").setStyle(ButtonStyle.Secondary);
-  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(back)] };
+    .setDescription(group.description + "\n\n**SETTINGS**\n" + lines.join("\n\n") +
+      "\n\nChoose a setting using the buttons below. You will see its current value and what it does before changing it.");
+
+  const settingRows = [];
+  for (let i = 0; i < group.settings.length; i += 5) {
+    const buttons = group.settings.slice(i, i + 5).map((value, offset) =>
+      new ButtonBuilder()
+        .setCustomId("panel_open:" + value)
+        .setLabel(String(i + offset + 1).padStart(2, "0") + " · " + PANEL_SETTINGS[value].label)
+        .setStyle(ButtonStyle.Secondary)
+    );
+    settingRows.push(new ActionRowBuilder().addComponents(buttons));
+  }
+  const back = new ButtonBuilder().setCustomId("panel_home")
+    .setLabel("← Back to main panel").setStyle(ButtonStyle.Primary);
+  settingRows.push(new ActionRowBuilder().addComponents(back));
+  return { embeds: [embed], components: settingRows };
 }
 async function panelSelectionScreen(interaction, setting) {
   const item = PANEL_SETTINGS[setting];
@@ -466,6 +476,28 @@ client.on("interactionCreate", async interaction => {
     if (interaction.isStringSelectMenu() && interaction.customId === "panel_category_select") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
       return interaction.update({ content: "", ...panelCategory(interaction.guildId, interaction.values[0]) });
+    }
+    if (interaction.isButton() && interaction.customId.startsWith("panel_open:")) {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      const setting = interaction.customId.slice("panel_open:".length);
+      const config = PANEL_SETTINGS[setting];
+      if (!config) return interaction.reply({ content: "Unknown panel setting.", ephemeral: true });
+      const screen = await panelSelectionScreen(interaction, setting);
+      if (config.type === "text") {
+        const edit = new ButtonBuilder().setCustomId("panel_edit:" + setting)
+          .setLabel("✏️ Edit this setting").setStyle(ButtonStyle.Success);
+        screen.components[0].addComponents(edit);
+      } else if (config.type === "role") {
+        const menu = new RoleSelectMenuBuilder().setCustomId("panel_role:" + setting)
+          .setPlaceholder("Choose " + config.label.toLowerCase()).setMinValues(1).setMaxValues(1);
+        screen.components.push(new ActionRowBuilder().addComponents(menu));
+      } else if (config.type === "channel") {
+        const menu = new ChannelSelectMenuBuilder().setCustomId("panel_channel:" + setting)
+          .setPlaceholder("Choose " + config.label.toLowerCase()).setChannelTypes(ChannelType.GuildText)
+          .setMinValues(1).setMaxValues(1);
+        screen.components.push(new ActionRowBuilder().addComponents(menu));
+      }
+      return interaction.update({ content: "", ...screen });
     }
     if (interaction.isStringSelectMenu() && interaction.customId === "panel_setting_select") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
