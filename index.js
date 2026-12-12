@@ -277,7 +277,6 @@ client.on("interactionCreate", async interaction => {
       }
       if (interaction.customId.startsWith("il_")) {
         const parts = interaction.customId.split("_"), action = parts[1], ownerId = parts[2];
-        if (interaction.user.id !== ownerId && !adminOnly(interaction)) return interaction.reply({ content: "Only the person who requested this list or an administrator can use these buttons.", ephemeral: true });
         const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\d+)\/(\d+)/);
         const cur = Number(match?.[1] || 1) - 1, last = Number(match?.[2] || 1) - 1;
         if (action === "stop") return interaction.update({ components: [] });
