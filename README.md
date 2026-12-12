@@ -30,28 +30,7 @@ Run `/panel` as a server Administrator. The private panel lets you select and cu
 
 Text settings open a modal. Role and channel settings use Discord's native selectors. Changes are saved automatically for that server. Selecting the verification channel also posts the verification panel there.
 
-## Direct setting commands
-The same configuration remains available through `/setting`:
-- `/setting prefix value`
-- `/setting embed-color hex`
-- `/setting admin-role role`
-- `/setting invite-title text`
-- `/setting invite-description text`
-- `/setting invitelist-title text`
-- `/setting leaderboard-title text`
-- `/setting verification-title text`
-- `/setting verification-text text`
-- `/setting verify-button text`
-- `/setting join-log-title text`
-- `/setting join-log-text text`
-- `/setting verify-channel channel`
-- `/setting unverified-role role`
-- `/setting member-role role`
-- `/setting verified-role role`
-- `/setting bot-role role`
-- `/setting log-channel channel`
-
-All `/setting` commands are Administrator-only.
+All configuration is managed through the Administrator-only `/panel`. The old direct `/setting` slash commands have been removed.
 
 ## Verification behavior
 1. Configure the Unverified role for new human members.
