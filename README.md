@@ -25,7 +25,7 @@ Discord.js v14 bot with invite tracking, invitee lists, paginated leaderboards, 
 - `/setting verification-text text`
 - `/setup invitecheck channel`
 
-All configuration, add, and clear commands require Manage Server or Administrator. Once an invite-command channel is configured, ordinary members can use commands only there; administrators can use commands in any channel.
+All configuration commands require Manage Server or Administrator. Invite-credit commands require the configured Invite Admin role; users with the Discord Administrator permission can also use them. Configure the role with `/setting admin-role role` before anyone other than a server Administrator can add or clear invite data. Once an invite-command channel is configured, ordinary members can use commands only there; administrators can use commands in any channel.
 
 ## Invite command aliases
 - `-i` and `-i @user` — prefix invite statistics.
@@ -38,6 +38,7 @@ All configuration, add, and clear commands require Manage Server or Administrato
 ## Customization system (per server)
 All customization commands require Manage Server or Administrator:
 - `/setting prefix value` — set this server's prefix (1–3 characters).
+- `/setting admin-role role` — choose the only role allowed to use `/addinvites`, `/clearinvites`, `-addinvites`, and `-clearinvites` (server Administrators retain access).
 - `/setting embed-color hex` — set embed color, e.g. `#8B5CF6`.
 - `/setting invite-title text` — invite statistics title.
 - `/setting invite-description text` — invite stats template. Tokens: `{user}`, `{invites}`, `{joins}`, `{leaves}`, `{fake}`, `{rejoins}`.
