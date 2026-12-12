@@ -29,7 +29,7 @@ The `/addinvites`, `/clearinvites`, and `/setup` commands are slash-only Adminis
 
 ## Control panel
 
-Run `/panel` as a server Administrator. The private panel now explains what each setting changes, shows the current verification setup, and returns to the settings overview after saving. Text settings open a form; role and channel settings open Discord selectors. Use **Back to settings** to return from a selector. The panel lets you customize:
+Run `/panel` as a server Administrator. The private panel now explains what each setting changes, shows live connection status for `/setup invitecheck`, `/verify setup`, and join logs, and returns to the settings overview after saving. It marks configured channels and roles as connected, missing/deleted selections as warnings, and incomplete verification setup as not ready. Text settings open a form; role and channel settings open Discord selectors. Use **Back to settings** to return from a selector. The panel lets you customize:
 - Server prefix and embed color.
 - Invite admin role for prefix invite-credit management.
 - Invite statistics title and description.
