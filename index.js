@@ -286,12 +286,16 @@ function buildCommands() {
   const board = new SlashCommandBuilder().setName("leaderboard").setDescription("Show invite leaderboard")
     .addSubcommand(s => s.setName("invites").setDescription("Show the invite leaderboard"));
   const add = new SlashCommandBuilder().setName("addinvites").setDescription("Add credited invites")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number to add").setMinValue(1).setMaxValue(100000));
   const clear = new SlashCommandBuilder().setName("clearinvites").setDescription("Clear a member's invite data")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true));
-  const panel = new SlashCommandBuilder().setName("panel").setDescription("Open the administrator invite and verification control panel");
+  const panel = new SlashCommandBuilder().setName("panel").setDescription("Open the administrator invite and verification control panel")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
   const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
