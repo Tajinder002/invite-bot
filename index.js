@@ -292,39 +292,12 @@ function buildCommands() {
     .addIntegerOption(o => o.setName("amount").setDescription("Number to add").setMinValue(1).setMaxValue(100000));
   const clear = new SlashCommandBuilder().setName("clearinvites").setDescription("Clear a member's invite data")
     .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true));
-  const setting = new SlashCommandBuilder().setName("setting").setDescription("Customize invite and verification settings")
-    .addSubcommand(s => s.setName("verify-channel").setDescription("Set verification channel")
-      .addChannelOption(o => o.setName("channel").setDescription("Verification channel").addChannelTypes(ChannelType.GuildText).setRequired(true)))
-    .addSubcommand(s => s.setName("unverified-role").setDescription("Set role given to new members")
-      .addRoleOption(o => o.setName("role").setDescription("Unverified role").setRequired(true)))
-    .addSubcommand(s => s.setName("member-role").setDescription("Set member role after verification")
-      .addRoleOption(o => o.setName("role").setDescription("Member role").setRequired(true)))
-    .addSubcommand(s => s.setName("verified-role").setDescription("Set verified role after verification")
-      .addRoleOption(o => o.setName("role").setDescription("Verified role").setRequired(true)))
-    .addSubcommand(s => s.setName("bot-role").setDescription("Set role assigned only to bots")
-      .addRoleOption(o => o.setName("role").setDescription("Bot role").setRequired(true)))
-    .addSubcommand(s => s.setName("log-channel").setDescription("Set invite join/leave log channel")
-      .addChannelOption(o => o.setName("channel").setDescription("Log channel").addChannelTypes(ChannelType.GuildText).setRequired(true)))
-    .addSubcommand(s => s.setName("verification-text").setDescription("Set verification embed text")
-      .addStringOption(o => o.setName("text").setDescription("Message shown above Verify button").setMaxLength(1000).setRequired(true)))
-    .addSubcommand(s => s.setName("verification-title").setDescription("Set verification title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
-    .addSubcommand(s => s.setName("verify-button").setDescription("Set Verify button label").addStringOption(o => o.setName("text").setDescription("Button label").setMaxLength(80).setRequired(true)))
-    .addSubcommand(s => s.setName("embed-color").setDescription("Set embed color").addStringOption(o => o.setName("hex").setDescription("Hex color, e.g. #8B5CF6").setRequired(true)))
-    .addSubcommand(s => s.setName("invite-title").setDescription("Set invite statistics title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
-    .addSubcommand(s => s.setName("invite-description").setDescription("Set invite statistics description").addStringOption(o => o.setName("text").setDescription("Tokens: {user} {invites} {joins} {leaves} {fake} {rejoins}").setMaxLength(4000).setRequired(true)))
-    .addSubcommand(s => s.setName("invitelist-title").setDescription("Set invite list title").addStringOption(o => o.setName("text").setDescription("Token: {user}").setMaxLength(256).setRequired(true)))
-    .addSubcommand(s => s.setName("leaderboard-title").setDescription("Set leaderboard title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
-    .addSubcommand(s => s.setName("join-log-title").setDescription("Set join log title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
-    .addSubcommand(s => s.setName("join-log-text").setDescription("Set join log message").addStringOption(o => o.setName("text").setDescription("Tokens: {member} and {inviter}").setMaxLength(4000).setRequired(true)))
-    .addSubcommand(s => s.setName("prefix").setDescription("Set server prefix").addStringOption(o => o.setName("value").setDescription("Prefix, e.g. !").setMinLength(1).setMaxLength(3).setRequired(true)))
-    .addSubcommand(s => s.setName("admin-role").setDescription("Set the only role allowed to add or clear invites")
-      .addRoleOption(o => o.setName("role").setDescription("Invite administrator role").setRequired(true)));
   const panel = new SlashCommandBuilder().setName("panel").setDescription("Open the administrator invite and verification control panel");
   const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
-  return [invite, shortInvite, list, board, add, clear, setting, panel, setup].map(x => x.toJSON());
+  return [invite, shortInvite, list, board, add, clear, panel, setup].map(x => x.toJSON());
 }
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
@@ -470,47 +443,6 @@ client.on("interactionCreate", async interaction => {
       gd(interaction.guildId).invitees[target.id] = [];
       await save();
       return interaction.reply({ content: "Cleared all invite statistics and invited-player history for <@" + target.id + ">." });
-    }
-    if (name === "setting") {
-      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Administrator permission.", ephemeral: true });
-      const sub = interaction.options.getSubcommand();
-      const channel = interaction.options.getChannel("channel");
-      const role = interaction.options.getRole("role");
-      const text = interaction.options.getString("text");
-      const hex = interaction.options.getString("hex");
-      const prefixValue = interaction.options.getString("value");
-      const keys = {
-        "verify-channel": ["verifyChannelId", channel?.id],
-        "unverified-role": ["unverifiedRoleId", role?.id],
-        "member-role": ["memberRoleId", role?.id],
-        "verified-role": ["verifiedRoleId", role?.id],
-        "bot-role": ["botRoleId", role?.id],
-        "log-channel": ["logChannelId", channel?.id],
-        "verification-text": ["verificationText", text],
-        "verification-title": ["verificationTitle", text],
-        "verify-button": ["verifyButtonLabel", text],
-        "embed-color": ["embedColor", hex],
-        "invite-title": ["inviteTitle", text],
-        "invite-description": ["inviteDescription", text],
-        "invitelist-title": ["inviteListTitle", text],
-        "leaderboard-title": ["leaderboardTitle", text],
-        "join-log-title": ["joinLogTitle", text],
-        "join-log-text": ["joinLogText", text],
-        "prefix": ["prefix", prefixValue],
-        "admin-role": ["inviteAdminRoleId", role?.id]
-      };
-      if (sub === "embed-color" && !/^#?[0-9a-f]{6}$/i.test(hex || "")) return interaction.reply({ content: "Use a six-digit hex color such as #8B5CF6.", ephemeral: true });
-      if (sub === "embed-color" && !hex.startsWith("#")) keys[sub][1] = "#" + hex;
-      const [key, value] = keys[sub];
-      if (sub === "verify-channel") {
-        const cfg = gd(interaction.guildId).config; cfg[key] = value; await save();
-        const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId)).setTitle(cfg.verificationTitle || "Server Verification")
-          .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
-        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member").setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
-        await channel.send({ embeds: [embed], components: [row] });
-        return interaction.reply({ content: "Verification channel saved and verification panel posted in " + channel.toString() + ".", ephemeral: true });
-      }
-      return setConfig(interaction, key, value);
     }
     if (name === "setup") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "You need Administrator permission.", ephemeral: true });
