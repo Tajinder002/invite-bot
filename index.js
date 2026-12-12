@@ -227,7 +227,6 @@ async function onJoin(member) {
     const logChannel = cfg.logChannelId && member.guild.channels.cache.get(cfg.logChannelId);
     if (logChannel?.isTextBased()) {
       const creditedInviter = inviterId ? "<@" + inviterId + ">" : "Invite source unavailable";
-      const inviter = inviterId ? ud(member.guild.id, inviterId) : null;
       const accountCreated = Math.floor((member.user.createdTimestamp || now) / 1000);
       const status = rejoin ? "↩️ RETURNING MEMBER" : fake ? "🆕 NEW ACCOUNT" : "✨ NEW MEMBER";
       const customMessage = cfg.joinLogText
@@ -262,19 +261,6 @@ async function onJoin(member) {
             inline: true
           }
         );
-
-      if (inviter) {
-        embed.addFields({
-          name: "📊 INVITER STATISTICS",
-          value:
-            "**Active invites:** " + Math.max(0, inviter.invites || 0) +
-            "   •   **Joins:** " + (inviter.joins || 0) + "\n" +
-            "**Left:** " + (inviter.leaves || 0) +
-            "   •   **Fake:** " + (inviter.fake || 0) +
-            "   •   **Rejoins:** " + (inviter.inviteRejoins || 0),
-          inline: false
-        });
-      }
 
       embed
         .setFooter({ text: "INVITE TRACKER • " + member.guild.memberCount + " MEMBERS" })
