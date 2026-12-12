@@ -48,9 +48,7 @@ function staff(member) {
   return member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator);
 }
 function canManageInviteCredits(guildId, member) {
-  const adminRoleId = gd(guildId).config.inviteAdminRoleId;
-  return member.permissions.has(PermissionFlagsBits.Administrator) ||
-    Boolean(adminRoleId && member.roles.cache.has(adminRoleId));
+  return member.permissions.has(PermissionFlagsBits.Administrator);
 }
 function recent(list) { return (list || []).filter(t => Date.now() - t <= WEEK).length; }
 function getStats(gid, uid) {
