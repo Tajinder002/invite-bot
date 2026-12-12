@@ -2,24 +2,40 @@
 
 Discord.js v14 bot with invite tracking, invitee lists, paginated leaderboards, configurable verification, an administrator control panel, and channel restrictions.
 
-## Member commands
-- `/invite [user]` or `/i [user]` — show invite statistics.
-- `-i [@user]` — prefix version of invite statistics.
-- `/invitelist user` or `-invitelist @user` — list members invited by a user.
-- `/leaderboard invites` or `-leaderboard invites` — show the invite leaderboard.
+## Slash commands
 
-## Administrator commands
-- `/panel` — open the interactive invite and verification settings panel.
-- `/addinvites user amount` or `-addinvites @user amount` — add credited invites.
-- `/clearinvites user` or `-clearinvites @user` — clear a member's invite statistics and invited-player history.
-- `/setup invitecheck channel` — restrict member invite commands to a selected text channel.
+### Member commands
+- `/invite [user]` — show invite statistics for yourself or another member.
+- `/i [user]` — short alias for `/invite`.
+- `/invitelist user` — list members invited by a user.
+- `/leaderboard invites` — show the invite leaderboard.
 
-Only members with the Discord **Administrator** permission can use `/panel`, `/setting`, `/setup`, `/addinvites`, and `/clearinvites`. Manage Server permission and the configured Invite Admin role do not grant access to these commands.
+### Administrator commands
+- `/panel` — open the interactive invite and verification settings panel. Server Administrator permission is required.
+- `/addinvites user amount` — add credited invites. Server Administrator permission is required.
+- `/clearinvites user` — clear a member's invite statistics and invited-player history. Server Administrator permission is required.
+- `/setup invitecheck channel channel:#channel` — restrict member invite commands to one text channel. Server Administrator permission is required.
+
+## Prefix commands
+
+The default prefix is `-`. The prefix can be changed in `/panel`.
+
+### Member commands
+- `-i [@user]` — show invite statistics.
+- `-invitelist [@user]` — list members invited by a user.
+- `-leaderboard invites` — show the invite leaderboard.
+
+### Invite-credit management
+- `-addinvites @user [amount]` — add invite credits; amount defaults to 1.
+- `-clearinvites @user` — clear a member's invite data.
+
+Prefix invite-credit commands require the configured Invite Admin role (or the bot's configured staff permission logic). Slash `/addinvites` and `/clearinvites` require the Discord Administrator permission.
 
 ## Control panel
+
 Run `/panel` as a server Administrator. The private panel lets you select and customize:
 - Server prefix and embed color.
-- Invite admin role setting.
+- Invite admin role for prefix invite-credit management.
 - Invite statistics title and description.
 - Invite list title and leaderboard title.
 - Verification title, message, and button label.
@@ -30,19 +46,22 @@ Run `/panel` as a server Administrator. The private panel lets you select and cu
 
 Text settings open a modal. Role and channel settings use Discord's native selectors. Changes are saved automatically for that server. Selecting the verification channel also posts the verification panel there.
 
-All configuration is managed through the Administrator-only `/panel`. The old direct `/setting` slash commands have been removed.
+All configuration is managed through the Administrator-only `/panel`. Direct `/setting` slash commands are not available.
 
 ## Verification behavior
+
 1. Configure the Unverified role for new human members.
 2. Configure Member and/or Verified roles.
 3. Optionally configure the Bot role and join log channel.
-4. Select the verification channel from `/panel` or use `/setting verify-channel channel`.
+4. Select the verification channel from `/panel`.
 5. New human members receive Unverified. Clicking Verify removes Unverified and adds the configured Member and Verified roles. New bots receive the configured Bot role.
 
 ## Invite command channel
-Run `/setup invitecheck channel` to restrict member invite commands to one text channel. Administrators can use invite commands in any channel.
+
+Run `/setup invitecheck channel channel:#channel` to restrict member invite commands to one text channel. Staff can use invite commands in any channel.
 
 ## Deployment
+
 - Node.js 20 or newer.
 - Set `DISCORD_TOKEN`.
 - In Discord Developer Portal enable **Server Members Intent** and **Message Content Intent**.
