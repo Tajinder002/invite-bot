@@ -47,6 +47,11 @@ function embedColor(guildId) { const raw = gd(guildId).config.embedColor || "#2d
 function staff(member) {
   return member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator);
 }
+function canManageInviteCredits(guildId, member) {
+  const adminRoleId = gd(guildId).config.inviteAdminRoleId;
+  return member.permissions.has(PermissionFlagsBits.Administrator) ||
+    Boolean(adminRoleId && member.roles.cache.has(adminRoleId));
+}
 function recent(list) { return (list || []).filter(t => Date.now() - t <= WEEK).length; }
 function getStats(gid, uid) {
   const u = ud(gid, uid);
@@ -242,7 +247,9 @@ function buildCommands() {
     .addSubcommand(s => s.setName("leaderboard-title").setDescription("Set leaderboard title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
     .addSubcommand(s => s.setName("join-log-title").setDescription("Set join log title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
     .addSubcommand(s => s.setName("join-log-text").setDescription("Set join log message").addStringOption(o => o.setName("text").setDescription("Tokens: {member} and {inviter}").setMaxLength(4000).setRequired(true)))
-    .addSubcommand(s => s.setName("prefix").setDescription("Set server prefix").addStringOption(o => o.setName("value").setDescription("Prefix, e.g. !").setMinLength(1).setMaxLength(3).setRequired(true)));
+    .addSubcommand(s => s.setName("prefix").setDescription("Set server prefix").addStringOption(o => o.setName("value").setDescription("Prefix, e.g. !").setMinLength(1).setMaxLength(3).setRequired(true)))
+    .addSubcommand(s => s.setName("admin-role").setDescription("Set the only role allowed to add or clear invites")
+      .addRoleOption(o => o.setName("role").setDescription("Invite administrator role").setRequired(true)));
   const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
@@ -327,7 +334,11 @@ client.on("interactionCreate", async interaction => {
     }
     if (name === "leaderboard" && interaction.options.getSubcommand() === "invites") return interaction.reply(await leaderboard(interaction.guild, 0));
     if (name === "addinvites" || name === "clearinvites") {
-      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
+      const actor = await interaction.guild.members.fetch(interaction.user.id);
+      if (!canManageInviteCredits(interaction.guildId, actor)) {
+        const roleId = gd(interaction.guildId).config.inviteAdminRoleId;
+        return interaction.reply({ content: roleId ? "You need the configured Invite Admin role to use this command." : "An administrator must configure the Invite Admin role before this command can be used.", ephemeral: true });
+      }
       const target = interaction.options.getUser("user", true);
       const d = ud(interaction.guildId, target.id);
       if (name === "addinvites") {
@@ -366,7 +377,8 @@ client.on("interactionCreate", async interaction => {
         "leaderboard-title": ["leaderboardTitle", text],
         "join-log-title": ["joinLogTitle", text],
         "join-log-text": ["joinLogText", text],
-        "prefix": ["prefix", prefixValue]
+        "prefix": ["prefix", prefixValue],
+        "admin-role": ["inviteAdminRoleId", role?.id]
       };
       if (sub === "embed-color" && !/^#?[0-9a-f]{6}$/i.test(hex || "")) return interaction.reply({ content: "Use a six-digit hex color such as #8B5CF6.", ephemeral: true });
       if (sub === "embed-color" && !hex.startsWith("#")) keys[sub][1] = "#" + hex;
@@ -414,7 +426,11 @@ client.on("messageCreate", async message => {
   }
   if (cmd === "leaderboard" && (args[0] || "").toLowerCase() === "invites") return message.reply(await leaderboard(message.guild, 0));
   if (cmd === "addinvites" || cmd === "clearinvites") {
-    if (!staff(message.member)) return message.reply("You need Manage Server permission.");
+    if (!canManageInviteCredits(message.guild.id, message.member)) {
+      return message.reply(gd(message.guild.id).config.inviteAdminRoleId
+        ? "You need the configured Invite Admin role to use this command."
+        : "An administrator must configure the Invite Admin role before this command can be used.");
+    }
     const target = message.mentions.members.first() || (args[0] ? await message.guild.members.fetch(args[0].replace(/[<@!>]/g, "")).catch(() => null) : null);
     if (!target) return message.reply("Mention a server member.");
     const d = ud(message.guild.id, target.id);
