@@ -1,0 +1,400 @@
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, EmbedBuilder,
+  GatewayIntentBits, PermissionFlagsBits, SlashCommandBuilder, ChannelType
+} = require("discord.js");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const TOKEN = process.env.DISCORD_TOKEN;
+const PREFIX = process.env.PREFIX || "-";
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const DATA_FILE = path.join(DATA_DIR, "invites.json");
+const PAGE_SIZE = 10;
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+if (!TOKEN) { console.error("Set DISCORD_TOKEN."); process.exit(1); }
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+function load() {
+  try { const d = JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); return d && d.guilds ? d : { guilds: {} }; }
+  catch { return { guilds: {} }; }
+}
+let db = load();
+let saveChain = Promise.resolve();
+function save() {
+  const snapshot = JSON.stringify(db, null, 2);
+  saveChain = saveChain.then(async () => {
+    const tmp = DATA_FILE + ".tmp";
+    await fs.promises.writeFile(tmp, snapshot);
+    await fs.promises.rename(tmp, DATA_FILE);
+  }).catch(e => console.error("Save failed:", e));
+  return saveChain;
+}
+function gd(id) {
+  db.guilds[id] ??= { config: {}, users: {}, invitees: {} };
+  const g = db.guilds[id];
+  g.config ??= {}; g.users ??= {}; g.invitees ??= {};
+  return g;
+}
+function ud(gid, uid) {
+  const users = gd(gid).users;
+  users[uid] ??= { invites: 0, joins: 0, leaves: 0, fake: 0, rejoins: 0, active: false, lastLeave: 0, invitedBy: null, joinTimes: [], rejoinTimes: [] };
+  const u = users[uid];
+  u.joinTimes ??= []; u.rejoinTimes ??= [];
+  return u;
+}
+function staff(member) {
+  return member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator);
+}
+function recent(list) { return (list || []).filter(t => Date.now() - t <= WEEK).length; }
+function getStats(gid, uid) {
+  const u = ud(gid, uid);
+  return { invites: Math.max(0, u.invites), joins: u.joins, leaves: u.leaves, fake: u.fake, rejoins: recent(u.rejoinTimes) };
+}
+function profile(member, requester) {
+  const s = getStats(member.guild.id, member.id);
+  return new EmbedBuilder().setColor(0x2dd4bf).setTitle("Invite log")
+    .setDescription("❯❯ **" + member.user.tag + "** has **" + s.invites + "** invites")
+    .addFields(
+      { name: "Joins", value: String(s.joins), inline: true },
+      { name: "Left", value: String(s.leaves), inline: true },
+      { name: "Fake", value: String(s.fake), inline: true },
+      { name: "Rejoins (7d)", value: String(s.rejoins), inline: true }
+    ).setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
+    .setFooter({ text: "Requested by " + requester.tag }).setTimestamp();
+}
+async function memberFrom(guild, user) {
+  if (!user) return null;
+  return guild.members.fetch(user.id).catch(() => null);
+}
+async function leaderboard(guild, page) {
+  const rows = Object.entries(gd(guild.id).users).map(([id, u]) => ({
+    id, invites: Math.max(0, u.invites || 0), joins: u.joins || 0,
+    leaves: u.leaves || 0, fake: u.fake || 0, rejoins: recent(u.rejoinTimes)
+  })).filter(x => x.invites || x.joins || x.leaves || x.fake)
+    .sort((a, b) => b.invites - a.invites || b.joins - a.joins);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const p = Math.max(0, Math.min(page, pages - 1));
+  const chunk = rows.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE);
+  const lines = await Promise.all(chunk.map(async (x, i) => {
+    const m = await guild.members.fetch(x.id).catch(() => null);
+    return "**#" + (p * PAGE_SIZE + i + 1) + "** " + (m ? "@" + m.user.username : "<@" + x.id + ">") +
+      " — **" + x.invites + "** Invites (" + x.joins + " Joins, " + x.leaves + " Leaves, " + x.fake + " Fakes, " + x.rejoins + " Rejoins)";
+  }));
+  const embed = new EmbedBuilder().setColor(0x2dd4bf).setTitle("Invite Leaderboard")
+    .setDescription(lines.join("\n") || "No invite activity yet.")
+    .setFooter({ text: "Page " + (p + 1) + "/" + pages }).setTimestamp();
+  const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("lb_first").setEmoji("⏮️").setStyle(ButtonStyle.Secondary).setDisabled(p === 0),
+    new ButtonBuilder().setCustomId("lb_prev").setEmoji("◀️").setStyle(ButtonStyle.Secondary).setDisabled(p === 0),
+    new ButtonBuilder().setCustomId("lb_stop").setEmoji("⏹️").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("lb_next").setEmoji("▶️").setStyle(ButtonStyle.Secondary).setDisabled(p >= pages - 1),
+    new ButtonBuilder().setCustomId("lb_last").setEmoji("⏭️").setStyle(ButtonStyle.Secondary).setDisabled(p >= pages - 1)
+  );
+  return { embeds: [embed], components: [buttons] };
+}
+async function inviteList(guild, target, page) {
+  const ids = gd(guild.id).invitees[target.id] || [];
+  const pages = Math.max(1, Math.ceil(ids.length / PAGE_SIZE));
+  const p = Math.max(0, Math.min(page, pages - 1));
+  const slice = ids.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE);
+  const lines = await Promise.all(slice.map(async (id, i) => {
+    const m = await guild.members.fetch(id).catch(() => null);
+    return "**#" + (p * PAGE_SIZE + i + 1) + "** • " + (m ? m.user.tag : "<@" + id + ">") + (m ? "" : " (left server)");
+  }));
+  const embed = new EmbedBuilder().setColor(0x2dd4bf)
+    .setTitle("Invited list of " + target.user.tag)
+    .setDescription(lines.join("\n") || "No invited players recorded.")
+    .setFooter({ text: "Page " + (p + 1) + "/" + pages });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("il_first_" + target.id).setEmoji("⏮️").setStyle(ButtonStyle.Secondary).setDisabled(p === 0),
+    new ButtonBuilder().setCustomId("il_prev_" + target.id).setEmoji("◀️").setStyle(ButtonStyle.Secondary).setDisabled(p === 0),
+    new ButtonBuilder().setCustomId("il_stop_" + target.id).setEmoji("⏹️").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("il_next_" + target.id).setEmoji("▶️").setStyle(ButtonStyle.Secondary).setDisabled(p >= pages - 1),
+    new ButtonBuilder().setCustomId("il_last_" + target.id).setEmoji("⏭️").setStyle(ButtonStyle.Secondary).setDisabled(p >= pages - 1)
+  );
+  return { embeds: [embed], components: [row] };
+}
+async function snapshot(guild) {
+  try {
+    const list = await guild.invites.fetch();
+    return new Map(list.map(i => [i.code, { uses: i.uses || 0, inviter: i.inviter?.id || null }]));
+  } catch (e) { console.warn("Invite read failed in " + guild.id + ": " + e.message); return new Map(); }
+}
+const inviteCache = new Map();
+const locks = new Map();
+async function usedInvite(guild) {
+  const old = inviteCache.get(guild.id) || new Map();
+  const now = await snapshot(guild);
+  inviteCache.set(guild.id, now);
+  const hits = [];
+  for (const [code, item] of now) if (item.uses > (old.get(code)?.uses || 0)) hits.push(item);
+  return hits.length === 1 ? hits[0] : null;
+}
+async function serial(gid, fn) {
+  const prior = locks.get(gid) || Promise.resolve();
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const tail = prior.then(() => gate);
+  locks.set(gid, tail);
+  await prior;
+  try { await fn(); } finally { release(); if (locks.get(gid) === tail) locks.delete(gid); }
+}
+async function onJoin(member) {
+  await serial(member.guild.id, async () => {
+    const invite = await usedInvite(member.guild);
+    const g = gd(member.guild.id), u = ud(member.guild.id, member.id), now = Date.now();
+    const rejoin = Boolean(u.lastLeave && now - u.lastLeave <= WEEK);
+    const fake = now - member.user.createdTimestamp < WEEK;
+    u.joins++; u.active = true; u.joinTimes.push(now);
+    if (rejoin) { u.rejoins++; u.rejoinTimes.push(now); }
+    if (fake) u.fake++;
+    if (invite?.inviter && !fake) {
+      u.invitedBy = invite.inviter;
+      const inviter = ud(member.guild.id, invite.inviter);
+      inviter.invites++;
+      g.invitees[invite.inviter] ??= [];
+      if (!g.invitees[invite.inviter].includes(member.id)) g.invitees[invite.inviter].push(member.id);
+    }
+    const cfg = g.config;
+    const unverified = cfg.unverifiedRoleId && member.guild.roles.cache.get(cfg.unverifiedRoleId);
+    const botRole = cfg.botRoleId && member.guild.roles.cache.get(cfg.botRoleId);
+    if (member.user.bot) {
+      if (botRole) await member.roles.add(botRole).catch(e => console.error("Bot role assignment:", e.message));
+    } else if (unverified) {
+      await member.roles.add(unverified).catch(e => console.error("Unverified role assignment:", e.message));
+    }
+    await save();
+    const logChannel = cfg.logChannelId && member.guild.channels.cache.get(cfg.logChannelId);
+    if (logChannel?.isTextBased()) {
+      const embed = new EmbedBuilder().setColor(0x2dd4bf).setTitle("Invite log")
+        .setDescription("<@" + member.id + "> joined.\n" + (invite?.inviter ? "Invited by <@" + invite.inviter + ">" : "Invite used: unknown"))
+        .setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
+        .addFields(
+          { name: "Joins", value: String(u.joins), inline: true },
+          { name: "Left", value: String(u.leaves), inline: true },
+          { name: "Fake", value: String(u.fake), inline: true },
+          { name: "Rejoins (7d)", value: String(recent(u.rejoinTimes)), inline: true }
+        );
+      logChannel.send({ embeds: [embed] }).catch(() => {});
+    }
+  });
+}
+async function onLeave(member) {
+  const u = ud(member.guild.id, member.id);
+  if (!u.active) return;
+  u.active = false; u.leaves++; u.lastLeave = Date.now();
+  if (u.invitedBy) {
+    const inviter = ud(member.guild.id, u.invitedBy);
+    inviter.invites = Math.max(0, inviter.invites - 1);
+  }
+  await save();
+}
+function adminOnly(interaction) {
+  return interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+}
+async function setConfig(interaction, key, value) {
+  gd(interaction.guildId).config[key] = value;
+  await save();
+  return interaction.reply({ content: "Saved **" + key + "** configuration.", ephemeral: true });
+}
+function buildCommands() {
+  const invite = new SlashCommandBuilder().setName("i").setDescription("Show invite statistics")
+    .addUserOption(o => o.setName("user").setDescription("Member to check"));
+  const list = new SlashCommandBuilder().setName("invitelist").setDescription("List members invited by a user")
+    .addUserOption(o => o.setName("user").setDescription("Inviter").setRequired(true));
+  const board = new SlashCommandBuilder().setName("leaderboard").setDescription("Show invite leaderboard");
+  const add = new SlashCommandBuilder().setName("addinvites").setDescription("Add credited invites")
+    .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true))
+    .addIntegerOption(o => o.setName("amount").setDescription("Number to add").setMinValue(1).setMaxValue(100000));
+  const clear = new SlashCommandBuilder().setName("clearinvites").setDescription("Clear a member's invite data")
+    .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true));
+  const setting = new SlashCommandBuilder().setName("setting").setDescription("Customize invite and verification settings")
+    .addSubcommand(s => s.setName("verify-channel").setDescription("Set verification channel")
+      .addChannelOption(o => o.setName("channel").setDescription("Verification channel").addChannelTypes(ChannelType.GuildText).setRequired(true)))
+    .addSubcommand(s => s.setName("unverified-role").setDescription("Set role given to new members")
+      .addRoleOption(o => o.setName("role").setDescription("Unverified role").setRequired(true)))
+    .addSubcommand(s => s.setName("member-role").setDescription("Set member role after verification")
+      .addRoleOption(o => o.setName("role").setDescription("Member role").setRequired(true)))
+    .addSubcommand(s => s.setName("verified-role").setDescription("Set verified role after verification")
+      .addRoleOption(o => o.setName("role").setDescription("Verified role").setRequired(true)))
+    .addSubcommand(s => s.setName("bot-role").setDescription("Set role assigned only to bots")
+      .addRoleOption(o => o.setName("role").setDescription("Bot role").setRequired(true)))
+    .addSubcommand(s => s.setName("log-channel").setDescription("Set invite join/leave log channel")
+      .addChannelOption(o => o.setName("channel").setDescription("Log channel").addChannelTypes(ChannelType.GuildText).setRequired(true)))
+    .addSubcommand(s => s.setName("verification-text").setDescription("Set verification embed text")
+      .addStringOption(o => o.setName("text").setDescription("Message shown above Verify button").setMaxLength(1000).setRequired(true)));
+  const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
+    .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
+      .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
+        .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
+  return [invite, list, board, add, clear, setting, setup].map(x => x.toJSON());
+}
+const client = new Client({ intents: [
+  GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
+  GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent
+] });
+client.once("ready", async () => {
+  console.log("Logged in as " + client.user.tag);
+  for (const guild of client.guilds.cache.values()) {
+    inviteCache.set(guild.id, await snapshot(guild));
+    await guild.commands.set(buildCommands()).catch(e => console.error("Command registration failed:", e.message));
+  }
+});
+client.on("guildCreate", async guild => {
+  inviteCache.set(guild.id, await snapshot(guild));
+  await guild.commands.set(buildCommands()).catch(console.error);
+});
+client.on("inviteCreate", async i => inviteCache.set(i.guild.id, await snapshot(i.guild)));
+client.on("inviteDelete", async i => inviteCache.set(i.guild.id, await snapshot(i.guild)));
+client.on("guildMemberAdd", onJoin);
+client.on("guildMemberRemove", onLeave);
+
+client.on("interactionCreate", async interaction => {
+  try {
+    if (interaction.isButton()) {
+      if (interaction.customId === "verify_member") {
+        const cfg = gd(interaction.guildId).config;
+        const member = await interaction.guild.members.fetch(interaction.user.id);
+        if (member.user.bot) return interaction.reply({ content: "Bots cannot use member verification.", ephemeral: true });
+        const roleIds = [cfg.memberRoleId, cfg.verifiedRoleId].filter(Boolean);
+        const unverified = cfg.unverifiedRoleId;
+        if (!roleIds.length) return interaction.reply({ content: "Verification roles are not configured. Ask an administrator.", ephemeral: true });
+        if (unverified) await member.roles.remove(unverified).catch(() => {});
+        await member.roles.add(roleIds).catch(e => { throw new Error("Could not assign roles. Check bot role hierarchy and permissions: " + e.message); });
+        return interaction.reply({ content: "You are verified. Welcome!", ephemeral: true });
+      }
+      if (interaction.customId.startsWith("lb_")) {
+        const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\\d+)\\/(\\d+)/);
+        const cur = Number(match?.[1] || 1) - 1, last = Number(match?.[2] || 1) - 1;
+        if (interaction.customId === "lb_stop") return interaction.update({ components: [] });
+        let p = cur;
+        if (interaction.customId === "lb_first") p = 0;
+        if (interaction.customId === "lb_prev") p--;
+        if (interaction.customId === "lb_next") p++;
+        if (interaction.customId === "lb_last") p = last;
+        return interaction.update(await leaderboard(interaction.guild, p));
+      }
+      if (interaction.customId.startsWith("il_")) {
+        const parts = interaction.customId.split("_"), action = parts[1], ownerId = parts[2];
+        if (interaction.user.id !== ownerId && !adminOnly(interaction)) return interaction.reply({ content: "Only the person who requested this list or an administrator can use these buttons.", ephemeral: true });
+        const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\\d+)\\/(\\d+)/);
+        const cur = Number(match?.[1] || 1) - 1, last = Number(match?.[2] || 1) - 1;
+        if (action === "stop") return interaction.update({ components: [] });
+        let p = cur;
+        if (action === "first") p = 0;
+        if (action === "prev") p--;
+        if (action === "next") p++;
+        if (action === "last") p = last;
+        const target = await interaction.guild.members.fetch(ownerId).catch(() => null);
+        if (!target) return interaction.reply({ content: "Inviter is no longer in this server.", ephemeral: true });
+        return interaction.update(await inviteList(interaction.guild, target, p));
+      }
+    }
+    if (!interaction.isChatInputCommand()) return;
+    const name = interaction.commandName;
+    if (name === "i") {
+      const target = await memberFrom(interaction.guild, interaction.options.getUser("user") || interaction.user);
+      if (!target) return interaction.reply({ content: "Member not found.", ephemeral: true });
+      return interaction.reply({ embeds: [profile(target, interaction.user)] });
+    }
+    if (name === "invitelist") {
+      const target = await memberFrom(interaction.guild, interaction.options.getUser("user", true));
+      if (!target) return interaction.reply({ content: "Member not found.", ephemeral: true });
+      return interaction.reply(await inviteList(interaction.guild, target, 0));
+    }
+    if (name === "leaderboard") return interaction.reply(await leaderboard(interaction.guild, 0));
+    if (name === "addinvites" || name === "clearinvites") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
+      const target = interaction.options.getUser("user", true);
+      const d = ud(interaction.guildId, target.id);
+      if (name === "addinvites") {
+        const amount = interaction.options.getInteger("amount") || 1;
+        d.invites += amount; await save();
+        return interaction.reply({ content: "Added " + amount + " invite(s) to <@" + target.id + ">. Total: **" + d.invites + "**." });
+      }
+      d.invites = 0; d.joins = 0; d.leaves = 0; d.fake = 0; d.rejoins = 0;
+      d.joinTimes = []; d.rejoinTimes = []; d.invitedBy = null;
+      gd(interaction.guildId).invitees[target.id] = [];
+      await save();
+      return interaction.reply({ content: "Cleared all invite statistics and invited-player history for <@" + target.id + ">." });
+    }
+    if (name === "setting") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
+      const sub = interaction.options.getSubcommand();
+      const channel = interaction.options.getChannel("channel");
+      const role = interaction.options.getRole("role");
+      const text = interaction.options.getString("text");
+      const keys = {
+        "verify-channel": ["verifyChannelId", channel?.id],
+        "unverified-role": ["unverifiedRoleId", role?.id],
+        "member-role": ["memberRoleId", role?.id],
+        "verified-role": ["verifiedRoleId", role?.id],
+        "bot-role": ["botRoleId", role?.id],
+        "log-channel": ["logChannelId", channel?.id],
+        "verification-text": ["verificationText", text]
+      };
+      const [key, value] = keys[sub];
+      if (sub === "verify-channel") {
+        const cfg = gd(interaction.guildId).config; cfg[key] = value; await save();
+        const embed = new EmbedBuilder().setColor(0x2dd4bf).setTitle("Server Verification")
+          .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
+        const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member").setLabel("Verify").setStyle(ButtonStyle.Success));
+        await channel.send({ embeds: [embed], components: [row] });
+        return interaction.reply({ content: "Verification channel saved and verification panel posted in " + channel.toString() + ".", ephemeral: true });
+      }
+      return setConfig(interaction, key, value);
+    }
+    if (name === "setup") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
+      const channel = interaction.options.getChannel("channel", true);
+      gd(interaction.guildId).config.inviteCommandChannelId = channel.id;
+      await save();
+      return interaction.reply({ content: "Member invite commands are now restricted to " + channel.toString() + ". Administrators can use them anywhere.", ephemeral: true });
+    }
+  } catch (error) {
+    console.error("Interaction error:", error);
+    const payload = { content: "Something went wrong: " + error.message, ephemeral: true };
+    if (interaction.replied || interaction.deferred) await interaction.followUp(payload).catch(() => {});
+    else await interaction.reply(payload).catch(() => {});
+  }
+});
+
+client.on("messageCreate", async message => {
+  if (!message.guild || message.author.bot || !message.content.startsWith(PREFIX)) return;
+  const args = message.content.slice(PREFIX.length).trim().split(/\\s+/);
+  const cmd = (args.shift() || "").toLowerCase();
+  const cfg = gd(message.guild.id).config;
+  const inviteCommands = ["i", "invitelist", "leaderboard"];
+  if (cfg.inviteCommandChannelId && inviteCommands.includes(cmd) &&
+      message.channel.id !== cfg.inviteCommandChannelId && !isStaffMessage(message)) {
+    return message.reply("Use invite commands in <#" + cfg.inviteCommandChannelId + ">.");
+  }
+  if (cmd === "i" || cmd === "invitelist") {
+    const target = message.mentions.members.first() || (args[0] ? await message.guild.members.fetch(args[0].replace(/[<@!>]/g, "")).catch(() => null) : message.member);
+    if (!target) return message.reply("Member not found.");
+    if (cmd === "i") return message.reply({ embeds: [profile(target, message.author)] });
+    return message.reply(await inviteList(message.guild, target, 0));
+  }
+  if (cmd === "leaderboard" && (args[0] || "").toLowerCase() === "invites") return message.reply(await leaderboard(message.guild, 0));
+  if (cmd === "addinvites" || cmd === "clearinvites") {
+    if (!staff(message.member)) return message.reply("You need Manage Server permission.");
+    const target = message.mentions.members.first() || (args[0] ? await message.guild.members.fetch(args[0].replace(/[<@!>]/g, "")).catch(() => null) : null);
+    if (!target) return message.reply("Mention a server member.");
+    const d = ud(message.guild.id, target.id);
+    if (cmd === "addinvites") {
+      const amount = args[1] === undefined ? 1 : Number(args[1]);
+      if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return message.reply("Amount must be 1–100000.");
+      d.invites += amount; await save();
+      return message.reply("Added " + amount + " invite(s) to <@" + target.id + ">.");
+    }
+    d.invites = 0; d.joins = 0; d.leaves = 0; d.fake = 0; d.rejoins = 0;
+    d.joinTimes = []; d.rejoinTimes = []; d.invitedBy = null;
+    gd(message.guild.id).invitees[target.id] = [];
+    await save();
+    return message.reply("Cleared invite data for <@" + target.id + ">.");
+  }
+});
+function isStaffMessage(message) { return staff(message.member); }
+
+client.login(TOKEN);
