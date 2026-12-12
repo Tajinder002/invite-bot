@@ -35,6 +35,20 @@ All configuration, add, and clear commands require Manage Server or Administrato
 - `-addinvites @user [amount]` and `/addinvites user amount` — staff-only manual invite credit.
 - `-clearinvites @user` and `/clearinvites user` — staff-only reset.
 
+## Customization system (per server)
+All customization commands require Manage Server or Administrator:
+- `/setting prefix value` — set this server's prefix (1–3 characters).
+- `/setting embed-color hex` — set embed color, e.g. `#8B5CF6`.
+- `/setting invite-title text` — invite statistics title.
+- `/setting invite-description text` — invite stats template. Tokens: `{user}`, `{invites}`, `{joins}`, `{leaves}`, `{fake}`, `{rejoins}`.
+- `/setting invitelist-title text` — invited-player list title. Token: `{user}`.
+- `/setting leaderboard-title text` — leaderboard title.
+- `/setting verification-title text`, `/setting verification-text text` — verification panel title and body.
+- `/setting verify-button text` — Verify button label.
+- `/setting join-log-title text`, `/setting join-log-text text` — join log title and template. Tokens: `{member}`, `{inviter}`.
+
+Settings are stored separately for each server.
+
 ## Verification setup
 1. Run `/setting unverified-role` and select the role given to new human members.
 2. Run `/setting member-role` and select the member role.
