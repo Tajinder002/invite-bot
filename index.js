@@ -476,27 +476,6 @@ client.on("messageCreate", async message => {
     return message.reply(await inviteList(message.guild, target, 0));
   }
   if (cmd === "leaderboard" && (args[0] || "").toLowerCase() === "invites") return message.reply(await leaderboard(message.guild, 0));
-  if (cmd === "addinvites" || cmd === "clearinvites") {
-    if (!canManageInviteCredits(message.guild.id, message.member)) {
-      return message.reply(gd(message.guild.id).config.inviteAdminRoleId
-        ? "You need the configured Invite Admin role to use this command."
-        : "An administrator must configure the Invite Admin role before this command can be used.");
-    }
-    const target = message.mentions.members.first() || (args[0] ? await message.guild.members.fetch(args[0].replace(/[<@!>]/g, "")).catch(() => null) : null);
-    if (!target) return message.reply("Mention a server member.");
-    const d = ud(message.guild.id, target.id);
-    if (cmd === "addinvites") {
-      const amount = args[1] === undefined ? 1 : Number(args[1]);
-      if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return message.reply("Amount must be 1–100000.");
-      d.invites += amount; await save();
-      return message.reply("Added " + amount + " invite(s) to <@" + target.id + ">.");
-    }
-    d.invites = 0; d.joins = 0; d.leaves = 0; d.fake = 0; d.rejoins = 0;
-    d.joinTimes = []; d.rejoinTimes = []; d.invitedBy = null;
-    gd(message.guild.id).invitees[target.id] = [];
-    await save();
-    return message.reply("Cleared invite data for <@" + target.id + ">.");
-  }
 });
 function isStaffMessage(message) { return staff(message.member); }
 
