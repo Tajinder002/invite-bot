@@ -68,9 +68,11 @@ function profile(member, requester) {
   const roleLabel = topRole ? " [ " + topRole.name + " ]" : "";
   const inviteEmoji = "[:invite:](https://cdn.discordapp.com/emojis/1546356482369654815.webp?size=44)";
   const description =
-    inviteEmoji + " **" + displayName + roleLabel + "** has **" + s.invites + "** invites\n" +
-    "**Joins :** **" + s.joins + "**  **Left :** **" + s.leaves + "**  **Fake :** **" + s.fake +
-    "**  **Rejoins :** **" + s.rejoins + "** **(7d)**";
+    "**" + displayName + roleLabel + "** has **" + s.invites + "** invites\n" +
+    "**Joins :** " + s.joins + "\n" +
+    "**Left :** **" + s.leaves + "**\n" +
+    "**Fake :** **" + s.fake + "**\n" +
+    "**Rejoins :** **" + s.rejoins + "** **(7d)**";
   return new EmbedBuilder()
     .setColor(embedColor(member.guild.id))
     .setTitle(cfg.inviteTitle || "Invite log")
