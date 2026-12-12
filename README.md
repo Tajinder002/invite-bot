@@ -14,6 +14,7 @@ Discord.js v14 bot with invite tracking, invitee lists, paginated leaderboards, 
 - `/addinvites user amount` — add credited invites. Server Administrator permission is required.
 - `/clearinvites user` — clear a member's invite statistics and invited-player history. Server Administrator permission is required.
 - `/setup invitecheck channel channel:#channel` — restrict member invite commands to one text channel. Server Administrator permission is required.
+- `/verify setup channel:#channel unverified_role:@role member_role:@role verified_role:@role` — configure verification roles and post the Verify panel. The verified role is optional. Server Administrator permission is required.
 
 ## Prefix commands
 
@@ -28,7 +29,7 @@ The `/addinvites`, `/clearinvites`, and `/setup` commands are slash-only Adminis
 
 ## Control panel
 
-Run `/panel` as a server Administrator. The private panel lets you select and customize:
+Run `/panel` as a server Administrator. The private panel now explains what each setting changes, shows the current verification setup, and returns to the settings overview after saving. Text settings open a form; role and channel settings open Discord selectors. Use **Back to settings** to return from a selector. The panel lets you customize:
 - Server prefix and embed color.
 - Invite admin role for prefix invite-credit management.
 - Invite statistics title and description.
@@ -48,12 +49,14 @@ All configuration is managed through the Administrator-only `/panel`. Direct `/s
 1. Configure the Unverified role for new human members.
 2. Configure Member and/or Verified roles.
 3. Optionally configure the Bot role and join log channel.
-4. Select the verification channel from `/panel`.
+4. Run `/verify setup` and choose the verification channel, Unverified role, and Member role (optionally choose a Verified role). This saves the settings and posts the Verify panel. You can also change these values later from `/panel`.
 5. New human members receive Unverified. Clicking Verify removes Unverified and adds the configured Member and Verified roles. New bots receive the configured Bot role.
 
 ## Invite command channel
 
 Run `/setup invitecheck channel channel:#channel` to restrict member invite commands to one text channel. Staff can use invite commands in any channel.
+
+Run `/verify setup` to configure the verification channel and roles in one step. It automatically posts the Verify embed and button. Only server Administrators can use it.
 
 ## Deployment
 
