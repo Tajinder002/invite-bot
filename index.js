@@ -60,16 +60,24 @@ function getStats(gid, uid) {
 function profile(member, requester) {
   const s = getStats(member.guild.id, member.id);
   const cfg = gd(member.guild.id).config;
-  const description = (cfg.inviteDescription || "❯❯ **{user}** has **{invites}** invites").replaceAll("{user}", member.user.tag).replaceAll("{invites}", String(s.invites)).replaceAll("{joins}", String(s.joins)).replaceAll("{leaves}", String(s.leaves)).replaceAll("{fake}", String(s.fake)).replaceAll("{rejoins}", String(s.rejoins));
-  return new EmbedBuilder().setColor(embedColor(member.guild.id)).setTitle(cfg.inviteTitle || "Invite log")
+  const topRole = member.roles.cache
+    .filter(role => role.id !== member.guild.id && !role.managed)
+    .sort((a, b) => b.position - a.position)
+    .first();
+  const displayName = member.displayName || member.user.username;
+  const roleLabel = topRole ? " [ " + topRole.name + " ]" : "";
+  const inviteEmoji = "[:invite:](https://cdn.discordapp.com/emojis/1546356482369654815.webp?size=44)";
+  const description =
+    inviteEmoji + " **" + displayName + roleLabel + "** has **" + s.invites + "** invites\n" +
+    "**Joins :** **" + s.joins + "**  **Left :** **" + s.leaves + "**  **Fake :** **" + s.fake +
+    "**  **Rejoins :** **" + s.rejoins + "** **(7d)**";
+  return new EmbedBuilder()
+    .setColor(embedColor(member.guild.id))
+    .setTitle(cfg.inviteTitle || "Invite log")
     .setDescription(description)
-    .addFields(
-      { name: "Joins", value: String(s.joins), inline: true },
-      { name: "Left", value: String(s.leaves), inline: true },
-      { name: "Fake", value: String(s.fake), inline: true },
-      { name: "Rejoins (7d)", value: String(s.rejoins), inline: true }
-    ).setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
-    .setFooter({ text: "Requested by " + requester.tag }).setTimestamp();
+    .setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
+    .setFooter({ text: "Requested by " + requester.username })
+    .setTimestamp();
 }
 async function memberFrom(guild, user) {
   if (!user) return null;
