@@ -473,20 +473,11 @@ client.on("interactionCreate", async interaction => {
       const config = PANEL_SETTINGS[setting];
       if (!config) return interaction.reply({ content: "Unknown panel setting.", ephemeral: true });
       if (config.type === "text") {
-        const modal = new ModalBuilder().setCustomId("panel_modal:" + setting).setTitle(config.title);
-        const input = new TextInputBuilder().setCustomId("panel_value").setLabel(config.label)
-          .setStyle(config.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short)
-          .setRequired(true).setMaxLength(config.max).setPlaceholder(config.placeholder || "");
-        const current = gd(interaction.guildId).config[({
-          prefix: "prefix", "embed-color": "embedColor", "invite-title": "inviteTitle",
-          "invite-description": "inviteDescription", "invitelist-title": "inviteListTitle",
-          "leaderboard-title": "leaderboardTitle", "verification-title": "verificationTitle",
-          "verification-text": "verificationText", "verify-button": "verifyButtonLabel",
-          "join-log-title": "joinLogTitle", "join-log-text": "joinLogText"
-        })[setting]];
-        if (current) input.setValue(String(current).slice(0, config.max));
-        modal.addComponents(new ActionRowBuilder().addComponents(input));
-        return interaction.showModal(modal);
+        const screen = await panelSelectionScreen(interaction, setting);
+        const edit = new ButtonBuilder().setCustomId("panel_edit:" + setting)
+          .setLabel("✏️ Edit this setting").setStyle(ButtonStyle.Primary);
+        screen.components[0].addComponents(edit);
+        return interaction.update({ content: "", ...screen });
       }
       if (config.type === "role") {
         const menu = new RoleSelectMenuBuilder().setCustomId("panel_role:" + setting)
@@ -501,6 +492,27 @@ client.on("interactionCreate", async interaction => {
         const screen = await panelSelectionScreen(interaction, setting);
         return interaction.update({ content: "", ...screen, components: [...screen.components, new ActionRowBuilder().addComponents(menu)] });
       }
+    }
+    if (interaction.isButton() && interaction.customId.startsWith("panel_edit:")) {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      const setting = interaction.customId.slice("panel_edit:".length);
+      const config = PANEL_SETTINGS[setting];
+      if (!config || config.type !== "text") return interaction.reply({ content: "Unknown text setting.", ephemeral: true });
+      const modal = new ModalBuilder().setCustomId("panel_modal:" + setting).setTitle(config.title);
+      const input = new TextInputBuilder().setCustomId("panel_value").setLabel(config.label)
+        .setStyle(config.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short)
+        .setRequired(true).setMaxLength(config.max).setPlaceholder(config.placeholder || "");
+      const keys = {
+        prefix: "prefix", "embed-color": "embedColor", "invite-title": "inviteTitle",
+        "invite-description": "inviteDescription", "invitelist-title": "inviteListTitle",
+        "leaderboard-title": "leaderboardTitle", "verification-title": "verificationTitle",
+        "verification-text": "verificationText", "verify-button": "verifyButtonLabel",
+        "join-log-title": "joinLogTitle", "join-log-text": "joinLogText"
+      };
+      const current = gd(interaction.guildId).config[keys[setting]];
+      if (current) input.setValue(String(current).slice(0, config.max));
+      modal.addComponents(new ActionRowBuilder().addComponents(input));
+      return interaction.showModal(modal);
     }
     if (interaction.isButton() && interaction.customId.startsWith("panel_category_back:")) {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
