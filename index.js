@@ -321,7 +321,7 @@ async function savePanelSetting(interaction, setting, value) {
     message += " Verification panel posted in " + channel.toString() + ".";
   }
   if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...await panelHome(interaction.guildId, interaction.guild), ephemeral: true });
-  return interaction.update({ content: message, ...panelHome(interaction.guildId, interaction.guild) });
+  return interaction.update({ content: message, ...await panelHome(interaction.guildId, interaction.guild) });
 }
 function buildCommands() {
   const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
