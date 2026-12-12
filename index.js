@@ -1,6 +1,8 @@
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, EmbedBuilder,
-  GatewayIntentBits, PermissionFlagsBits, SlashCommandBuilder, ChannelType
+  GatewayIntentBits, PermissionFlagsBits, SlashCommandBuilder, ChannelType,
+  StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
+  RoleSelectMenuBuilder, ChannelSelectMenuBuilder
 } = require("discord.js");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -206,6 +208,76 @@ async function setConfig(interaction, key, value) {
   await save();
   return interaction.reply({ content: "Saved **" + key + "** configuration.", ephemeral: true });
 }
+const PANEL_SETTINGS = {
+  prefix: { label: "Server prefix", type: "text", title: "Change server prefix", placeholder: "Example: !", max: 3 },
+  "embed-color": { label: "Embed color", type: "text", title: "Change embed color", placeholder: "#8B5CF6", max: 7 },
+  "admin-role": { label: "Invite admin role", type: "role" },
+  "invite-title": { label: "Invite embed title", type: "text", title: "Change invite title", placeholder: "Invite log", max: 256 },
+  "invite-description": { label: "Invite embed description", type: "text", title: "Change invite description", placeholder: "Use {user}, {invites}, {joins}, {leaves}, {fake}, {rejoins}", max: 4000, paragraph: true },
+  "invitelist-title": { label: "Invite list title", type: "text", title: "Change invite list title", placeholder: "Invited list of {user}", max: 256 },
+  "leaderboard-title": { label: "Leaderboard title", type: "text", title: "Change leaderboard title", placeholder: "Invite Leaderboard", max: 256 },
+  "verification-title": { label: "Verification title", type: "text", title: "Change verification title", placeholder: "Server Verification", max: 256 },
+  "verification-text": { label: "Verification message", type: "text", title: "Change verification message", placeholder: "Click the button below to verify", max: 1000, paragraph: true },
+  "verify-button": { label: "Verify button text", type: "text", title: "Change verify button text", placeholder: "Verify", max: 80 },
+  "join-log-title": { label: "Join log title", type: "text", title: "Change join log title", placeholder: "Invite log", max: 256 },
+  "join-log-text": { label: "Join log message", type: "text", title: "Change join log message", placeholder: "Use {member} and {inviter}", max: 4000, paragraph: true },
+  "verify-channel": { label: "Verification channel", type: "channel" },
+  "unverified-role": { label: "Unverified role", type: "role" },
+  "member-role": { label: "Member role", type: "role" },
+  "verified-role": { label: "Verified role", type: "role" },
+  "bot-role": { label: "Bot role", type: "role" },
+  "log-channel": { label: "Join log channel", type: "channel" }
+};
+function panelHome(guildId) {
+  const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
+    .setPlaceholder("Choose a setting to customize")
+    .addOptions(Object.entries(PANEL_SETTINGS).map(([value, item]) => ({
+      label: item.label, value, description: "Customize " + item.label.toLowerCase()
+    })));
+  return {
+    embeds: [new EmbedBuilder().setColor(embedColor(guildId)).setTitle("Invite Bot Control Panel")
+      .setDescription("Select a setting below to customize your server's invite and verification system. Changes are saved automatically.")],
+    components: [new ActionRowBuilder().addComponents(menu)]
+  };
+}
+async function savePanelSetting(interaction, setting, value) {
+  const configKeys = {
+    prefix: "prefix", "embed-color": "embedColor", "admin-role": "inviteAdminRoleId",
+    "invite-title": "inviteTitle", "invite-description": "inviteDescription",
+    "invitelist-title": "inviteListTitle", "leaderboard-title": "leaderboardTitle",
+    "verification-title": "verificationTitle", "verification-text": "verificationText",
+    "verify-button": "verifyButtonLabel", "join-log-title": "joinLogTitle",
+    "join-log-text": "joinLogText", "verify-channel": "verifyChannelId",
+    "unverified-role": "unverifiedRoleId", "member-role": "memberRoleId",
+    "verified-role": "verifiedRoleId", "bot-role": "botRoleId", "log-channel": "logChannelId"
+  };
+  if (setting === "embed-color") {
+    if (!/^#?[0-9a-f]{6}$/i.test(value)) {
+      const payload = { content: "Use a six-digit hex color, such as #8B5CF6.", components: [], embeds: [] };
+      if (interaction.isModalSubmit()) return interaction.reply({ ...payload, ephemeral: true });
+      return interaction.update(payload);
+    }
+    if (!value.startsWith("#")) value = "#" + value;
+  }
+  const key = configKeys[setting];
+  if (!key) throw new Error("Unknown panel setting.");
+  gd(interaction.guildId).config[key] = value;
+  await save();
+  let message = "Saved **" + PANEL_SETTINGS[setting].label + "**.";
+  if (setting === "verify-channel") {
+    const channel = await interaction.guild.channels.fetch(value);
+    const cfg = gd(interaction.guildId).config;
+    const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId))
+      .setTitle(cfg.verificationTitle || "Server Verification")
+      .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
+    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member")
+      .setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
+    await channel.send({ embeds: [embed], components: [row] });
+    message += " Verification panel posted in " + channel.toString() + ".";
+  }
+  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ephemeral: true });
+  return interaction.update({ content: message, embeds: [], components: [] });
+}
 function buildCommands() {
   const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
     .addUserOption(o => o.setName("user").setDescription("Member to check"));
@@ -247,11 +319,12 @@ function buildCommands() {
     .addSubcommand(s => s.setName("prefix").setDescription("Set server prefix").addStringOption(o => o.setName("value").setDescription("Prefix, e.g. !").setMinLength(1).setMaxLength(3).setRequired(true)))
     .addSubcommand(s => s.setName("admin-role").setDescription("Set the only role allowed to add or clear invites")
       .addRoleOption(o => o.setName("role").setDescription("Invite administrator role").setRequired(true)));
+  const panel = new SlashCommandBuilder().setName("panel").setDescription("Open the administrator invite and verification control panel");
   const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
-  return [invite, shortInvite, list, board, add, clear, setting, setup].map(x => x.toJSON());
+  return [invite, shortInvite, list, board, add, clear, setting, panel, setup].map(x => x.toJSON());
 }
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
@@ -275,6 +348,51 @@ client.on("guildMemberRemove", onLeave);
 
 client.on("interactionCreate", async interaction => {
   try {
+    if (interaction.isStringSelectMenu() && interaction.customId === "panel_setting_select") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      const setting = interaction.values[0];
+      const config = PANEL_SETTINGS[setting];
+      if (!config) return interaction.reply({ content: "Unknown panel setting.", ephemeral: true });
+      if (config.type === "text") {
+        const modal = new ModalBuilder().setCustomId("panel_modal:" + setting).setTitle(config.title);
+        const input = new TextInputBuilder().setCustomId("panel_value").setLabel(config.label)
+          .setStyle(config.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short)
+          .setRequired(true).setMaxLength(config.max).setPlaceholder(config.placeholder || "");
+        const current = gd(interaction.guildId).config[({
+          prefix: "prefix", "embed-color": "embedColor", "invite-title": "inviteTitle",
+          "invite-description": "inviteDescription", "invitelist-title": "inviteListTitle",
+          "leaderboard-title": "leaderboardTitle", "verification-title": "verificationTitle",
+          "verification-text": "verificationText", "verify-button": "verifyButtonLabel",
+          "join-log-title": "joinLogTitle", "join-log-text": "joinLogText"
+        })[setting]];
+        if (current) input.setValue(String(current).slice(0, config.max));
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
+      }
+      if (config.type === "role") {
+        const menu = new RoleSelectMenuBuilder().setCustomId("panel_role:" + setting)
+          .setPlaceholder("Select " + config.label.toLowerCase()).setMinValues(1).setMaxValues(1);
+        return interaction.update({ content: "Choose the role for **" + config.label + "**.", embeds: [], components: [new ActionRowBuilder().addComponents(menu)] });
+      }
+      if (config.type === "channel") {
+        const menu = new ChannelSelectMenuBuilder().setCustomId("panel_channel:" + setting)
+          .setPlaceholder("Select " + config.label.toLowerCase()).setChannelTypes(ChannelType.GuildText)
+          .setMinValues(1).setMaxValues(1);
+        return interaction.update({ content: "Choose the channel for **" + config.label + "**.", embeds: [], components: [new ActionRowBuilder().addComponents(menu)] });
+      }
+    }
+    if ((interaction.isRoleSelectMenu() && interaction.customId.startsWith("panel_role:")) ||
+        (interaction.isChannelSelectMenu() && interaction.customId.startsWith("panel_channel:"))) {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      const [kind, setting] = interaction.customId.split(":");
+      const value = interaction.values[0];
+      return savePanelSetting(interaction, setting, value);
+    }
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("panel_modal:")) {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      const setting = interaction.customId.slice("panel_modal:".length);
+      return savePanelSetting(interaction, setting, interaction.fields.getTextInputValue("panel_value"));
+    }
     if (interaction.isButton()) {
       if (interaction.customId === "verify_member") {
         const cfg = gd(interaction.guildId).config;
@@ -315,6 +433,10 @@ client.on("interactionCreate", async interaction => {
     }
     if (!interaction.isChatInputCommand()) return;
     const name = interaction.commandName;
+    if (name === "panel") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use /panel.", ephemeral: true });
+      return interaction.reply({ ...panelHome(interaction.guildId), ephemeral: true });
+    }
     const configuredChannel = gd(interaction.guildId).config.inviteCommandChannelId;
     if (configuredChannel && interaction.channelId !== configuredChannel && !adminOnly(interaction)) {
       return interaction.reply({ content: "Commands are available in <#" + configuredChannel + "> only. Administrators can use commands anywhere.", ephemeral: true });
@@ -350,7 +472,7 @@ client.on("interactionCreate", async interaction => {
       return interaction.reply({ content: "Cleared all invite statistics and invited-player history for <@" + target.id + ">." });
     }
     if (name === "setting") {
-      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
+      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Administrator permission.", ephemeral: true });
       const sub = interaction.options.getSubcommand();
       const channel = interaction.options.getChannel("channel");
       const role = interaction.options.getRole("role");
@@ -391,7 +513,7 @@ client.on("interactionCreate", async interaction => {
       return setConfig(interaction, key, value);
     }
     if (name === "setup") {
-      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Manage Server permission.", ephemeral: true });
+      if (!adminOnly(interaction)) return interaction.reply({ content: "You need Administrator permission.", ephemeral: true });
       const channel = interaction.options.getChannel("channel", true);
       gd(interaction.guildId).config.inviteCommandChannelId = channel.id;
       await save();
