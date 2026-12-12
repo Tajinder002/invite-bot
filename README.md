@@ -25,11 +25,7 @@ The default prefix is `-`. The prefix can be changed in `/panel`.
 - `-invitelist [@user]` — list members invited by a user.
 - `-leaderboard invites` — show the invite leaderboard.
 
-### Invite-credit management
-- `-addinvites @user [amount]` — add invite credits; amount defaults to 1.
-- `-clearinvites @user` — clear a member's invite data.
-
-Prefix invite-credit commands require the configured Invite Admin role (or the bot's configured staff permission logic). Slash `/addinvites` and `/clearinvites` require the Discord Administrator permission.
+The `/addinvites`, `/clearinvites`, and `/setup` commands are slash-only Administrator commands. They are not available with the `-` prefix.
 
 ## Control panel
 
