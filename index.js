@@ -265,7 +265,7 @@ client.on("interactionCreate", async interaction => {
         return interaction.reply({ content: "You are verified. Welcome!", ephemeral: true });
       }
       if (interaction.customId.startsWith("lb_")) {
-        const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\\d+)\\/(\\d+)/);
+        const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\d+)\/(\d+)/);
         const cur = Number(match?.[1] || 1) - 1, last = Number(match?.[2] || 1) - 1;
         if (interaction.customId === "lb_stop") return interaction.update({ components: [] });
         let p = cur;
@@ -278,7 +278,7 @@ client.on("interactionCreate", async interaction => {
       if (interaction.customId.startsWith("il_")) {
         const parts = interaction.customId.split("_"), action = parts[1], ownerId = parts[2];
         if (interaction.user.id !== ownerId && !adminOnly(interaction)) return interaction.reply({ content: "Only the person who requested this list or an administrator can use these buttons.", ephemeral: true });
-        const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\\d+)\\/(\\d+)/);
+        const match = interaction.message.embeds[0]?.footer?.text.match(/Page (\d+)\/(\d+)/);
         const cur = Number(match?.[1] || 1) - 1, last = Number(match?.[2] || 1) - 1;
         if (action === "stop") return interaction.update({ components: [] });
         let p = cur;
@@ -366,7 +366,7 @@ client.on("interactionCreate", async interaction => {
 
 client.on("messageCreate", async message => {
   if (!message.guild || message.author.bot || !message.content.startsWith(PREFIX)) return;
-  const args = message.content.slice(PREFIX.length).trim().split(/\\s+/);
+  const args = message.content.slice(PREFIX.length).trim().split(/\s+/);
   const cmd = (args.shift() || "").toLowerCase();
   const cfg = gd(message.guild.id).config;
   if (cfg.inviteCommandChannelId && message.channel.id !== cfg.inviteCommandChannelId && !isStaffMessage(message)) {
