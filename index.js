@@ -219,36 +219,60 @@ async function setConfig(interaction, key, value) {
   return interaction.reply({ content: "Saved **" + key + "** configuration.", ephemeral: true });
 }
 const PANEL_SETTINGS = {
-  prefix: { label: "Server prefix", type: "text", title: "Change server prefix", placeholder: "Example: !", max: 3 },
-  "embed-color": { label: "Embed color", type: "text", title: "Change embed color", placeholder: "#8B5CF6", max: 7 },
-  "admin-role": { label: "Invite admin role", type: "role" },
-  "invite-title": { label: "Invite embed title", type: "text", title: "Change invite title", placeholder: "Invite log", max: 256 },
-  "invite-description": { label: "Invite embed description", type: "text", title: "Change invite description", placeholder: "Use {user}, {invites}, {joins}, {leaves}, {fake}, {rejoins}", max: 4000, paragraph: true },
-  "invitelist-title": { label: "Invite list title", type: "text", title: "Change invite list title", placeholder: "Invited list of {user}", max: 256 },
-  "leaderboard-title": { label: "Leaderboard title", type: "text", title: "Change leaderboard title", placeholder: "Invite Leaderboard", max: 256 },
-  "verification-title": { label: "Verification title", type: "text", title: "Change verification title", placeholder: "Server Verification", max: 256 },
-  "verification-text": { label: "Verification message", type: "text", title: "Change verification message", placeholder: "Click the button below to verify", max: 1000, paragraph: true },
-  "verify-button": { label: "Verify button text", type: "text", title: "Change verify button text", placeholder: "Verify", max: 80 },
-  "join-log-title": { label: "Join log title", type: "text", title: "Change join log title", placeholder: "Invite log", max: 256 },
-  "join-log-text": { label: "Join log message", type: "text", title: "Change join log message", placeholder: "Use {member} and {inviter}", max: 4000, paragraph: true },
-  "verify-channel": { label: "Verification channel", type: "channel" },
-  "unverified-role": { label: "Unverified role", type: "role" },
-  "member-role": { label: "Member role", type: "role" },
-  "verified-role": { label: "Verified role", type: "role" },
-  "bot-role": { label: "Bot role", type: "role" },
-  "log-channel": { label: "Join log channel", type: "channel" }
+  prefix: { label: "Server prefix", description: "Changes the prefix for commands such as -i.", type: "text", title: "Server Prefix", placeholder: "Example: !", max: 3 },
+  "embed-color": { label: "Embed color", description: "Changes the color used by bot embeds.", type: "text", title: "Embed Color", placeholder: "#8B5CF6", max: 7 },
+  "admin-role": { label: "Invite admin role", description: "Selects the configured invite staff role.", type: "role" },
+  "invite-title": { label: "Invite embed title", description: "Changes the title shown above /invite statistics.", type: "text", title: "Invite Embed Title", placeholder: "Invite log", max: 256 },
+  "invite-description": { label: "Invite embed description", description: "Changes the text shown in an invite profile.", type: "text", title: "Invite Embed Description", placeholder: "Use {user}, {invites}, {joins}, {leaves}, {fake}, {rejoins}", max: 4000, paragraph: true },
+  "invitelist-title": { label: "Invite list title", description: "Changes the heading of /invitelist.", type: "text", title: "Invite List Title", placeholder: "Invited list of {user}", max: 256 },
+  "leaderboard-title": { label: "Leaderboard title", description: "Changes the heading of /leaderboard invites.", type: "text", title: "Leaderboard Title", placeholder: "Invite Leaderboard", max: 256 },
+  "verification-title": { label: "Verification title", description: "Changes the title on the verification message.", type: "text", title: "Verification Title", placeholder: "Server Verification", max: 256 },
+  "verification-text": { label: "Verification message", description: "Changes the instructions shown before members click Verify.", type: "text", title: "Verification Message", placeholder: "Click the button below to verify", max: 1000, paragraph: true },
+  "verify-button": { label: "Verify button text", description: "Changes the label on the Verify button.", type: "text", title: "Verify Button Text", placeholder: "Verify", max: 80 },
+  "join-log-title": { label: "Join log title", description: "Changes the title of member join announcements.", type: "text", title: "Join Log Title", placeholder: "Member Joined", max: 256 },
+  "join-log-text": { label: "Join log message", description: "Changes join announcement text. Supports {member} and {inviter}.", type: "text", title: "Join Log Message", placeholder: "Use {member} and {inviter}", max: 4000, paragraph: true },
+  "verify-channel": { label: "Verification channel", description: "Chooses where the Verify panel is posted.", type: "channel" },
+  "unverified-role": { label: "Unverified role", description: "Role given to new human members before verification.", type: "role" },
+  "member-role": { label: "Member role", description: "Role given after a member clicks Verify.", type: "role" },
+  "verified-role": { label: "Verified role", description: "Extra role given after a member clicks Verify.", type: "role" },
+  "bot-role": { label: "Bot role", description: "Role automatically given to bots when they join.", type: "role" },
+  "log-channel": { label: "Join log channel", description: "Chooses where member join announcements are sent.", type: "channel" }
 };
 function panelHome(guildId) {
+  const cfg = gd(guildId).config;
   const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
-    .setPlaceholder("Choose a setting to customize")
+    .setPlaceholder("Choose a setting — read its description")
     .addOptions(Object.entries(PANEL_SETTINGS).map(([value, item]) => ({
-      label: item.label, value, description: "Customize " + item.label.toLowerCase()
+      label: item.label, value, description: item.description
     })));
-  return {
-    embeds: [new EmbedBuilder().setColor(embedColor(guildId)).setTitle("Invite Bot Control Panel")
-      .setDescription("Select a setting below to customize your server's invite and verification system. Changes are saved automatically.")],
-    components: [new ActionRowBuilder().addComponents(menu)]
-  };
+  const embed = new EmbedBuilder().setColor(embedColor(guildId)).setTitle("Invite Bot — Server Settings")
+    .setDescription(
+      "**How to use:** Select a setting below. Text settings open a form; role/channel settings open a Discord selector. Changes save automatically.\n\n" +
+      "**Invite settings**\n" +
+      "• Server prefix — changes commands such as -i\n" +
+      "• Embed color — changes bot embed color\n" +
+      "• Invite admin role — selects the configured invite staff role\n" +
+      "• Invite title/description — changes /invite profile\n" +
+      "• Invite list title — changes /invitelist heading\n" +
+      "• Leaderboard title — changes leaderboard heading\n\n" +
+      "**Verification settings**\n" +
+      "• Title/message/button — changes the Verify panel text\n" +
+      "• Verification channel — where the Verify panel is posted\n" +
+      "• Unverified role — assigned to new human members\n" +
+      "• Member/Verified roles — assigned after Verify\n" +
+      "• Bot role — assigned to bots when they join\n\n" +
+      "**Join logs**\n" +
+      "• Join log title/message — customizes join announcements\n" +
+      "• Join log channel — where join announcements are sent\n\n" +
+      "**Current setup**\n" +
+      "Prefix: " + (cfg.prefix || PREFIX) + " · Embed color: " + (cfg.embedColor || "#2dd4bf") + "\n" +
+      "Verification channel: " + (cfg.verifyChannelId ? "<#" + cfg.verifyChannelId + ">" : "Not set") + "\n" +
+      "Unverified role: " + (cfg.unverifiedRoleId ? "<@&" + cfg.unverifiedRoleId + ">" : "Not set") + "\n" +
+      "Member role: " + (cfg.memberRoleId ? "<@&" + cfg.memberRoleId + ">" : "Not set") + "\n" +
+      "Verified role: " + (cfg.verifiedRoleId ? "<@&" + cfg.verifiedRoleId + ">" : "Not set") + "\n" +
+      "Join log channel: " + (cfg.logChannelId ? "<#" + cfg.logChannelId + ">" : "Not set")
+    );
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] };
 }
 async function savePanelSetting(interaction, setting, value) {
   const configKeys = {
@@ -285,8 +309,8 @@ async function savePanelSetting(interaction, setting, value) {
     await channel.send({ embeds: [embed], components: [row] });
     message += " Verification panel posted in " + channel.toString() + ".";
   }
-  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ephemeral: true });
-  return interaction.update({ content: message, embeds: [], components: [] });
+  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...panelHome(interaction.guildId), ephemeral: true });
+  return interaction.update({ content: message, ...panelHome(interaction.guildId) });
 }
 function buildCommands() {
   const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
@@ -304,12 +328,19 @@ function buildCommands() {
     .addUserOption(o => o.setName("user").setDescription("Member").setRequired(true));
   const panel = new SlashCommandBuilder().setName("panel").setDescription("Open the administrator invite and verification control panel")
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
-  const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
+  const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure invite command channel restrictions")
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
-  return [invite, list, board, add, clear, panel, setup].map(x => x.toJSON());
+  const verify = new SlashCommandBuilder().setName("verify").setDescription("Set up the server verification system")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand(s => s.setName("setup").setDescription("Set the verification channel and roles, then post the Verify panel")
+      .addChannelOption(o => o.setName("channel").setDescription("Channel where members will verify").addChannelTypes(ChannelType.GuildText).setRequired(true))
+      .addRoleOption(o => o.setName("unverified_role").setDescription("Role new members receive before verifying").setRequired(true))
+      .addRoleOption(o => o.setName("member_role").setDescription("Role members receive after verifying").setRequired(true))
+      .addRoleOption(o => o.setName("verified_role").setDescription("Optional extra role after verification").setRequired(false)));
+  return [invite, list, board, add, clear, panel, setup, verify].map(x => x.toJSON());
 }
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
@@ -357,14 +388,22 @@ client.on("interactionCreate", async interaction => {
       if (config.type === "role") {
         const menu = new RoleSelectMenuBuilder().setCustomId("panel_role:" + setting)
           .setPlaceholder("Select " + config.label.toLowerCase()).setMinValues(1).setMaxValues(1);
-        return interaction.update({ content: "Choose the role for **" + config.label + "**.", embeds: [], components: [new ActionRowBuilder().addComponents(menu)] });
+        const help = new EmbedBuilder().setColor(embedColor(interaction.guildId)).setTitle(config.label).setDescription(config.description + "\n\nChoose the role below. Press Back to return to settings.");
+        const back = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("panel_home").setLabel("Back to settings").setStyle(ButtonStyle.Secondary));
+        return interaction.update({ content: "", embeds: [help], components: [new ActionRowBuilder().addComponents(menu), back] });
       }
       if (config.type === "channel") {
         const menu = new ChannelSelectMenuBuilder().setCustomId("panel_channel:" + setting)
           .setPlaceholder("Select " + config.label.toLowerCase()).setChannelTypes(ChannelType.GuildText)
           .setMinValues(1).setMaxValues(1);
-        return interaction.update({ content: "Choose the channel for **" + config.label + "**.", embeds: [], components: [new ActionRowBuilder().addComponents(menu)] });
+        const help = new EmbedBuilder().setColor(embedColor(interaction.guildId)).setTitle(config.label).setDescription(config.description + "\n\nChoose the channel below. Press Back to return to settings.");
+        const back = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("panel_home").setLabel("Back to settings").setStyle(ButtonStyle.Secondary));
+        return interaction.update({ content: "", embeds: [help], components: [new ActionRowBuilder().addComponents(menu), back] });
       }
+    }
+    if (interaction.isButton() && interaction.customId === "panel_home") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      return interaction.update({ content: "", ...panelHome(interaction.guildId) });
     }
     if ((interaction.isRoleSelectMenu() && interaction.customId.startsWith("panel_role:")) ||
         (interaction.isChannelSelectMenu() && interaction.customId.startsWith("panel_channel:"))) {
@@ -462,6 +501,26 @@ client.on("interactionCreate", async interaction => {
       gd(interaction.guildId).config.inviteCommandChannelId = channel.id;
       await save();
       return interaction.reply({ content: "Member invite commands are now restricted to " + channel.toString() + ". Administrators can use them anywhere.", ephemeral: true });
+    }
+    if (name === "verify" && interaction.options.getSubcommand() === "setup") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use /verify setup.", ephemeral: true });
+      const channel = interaction.options.getChannel("channel", true);
+      const unverifiedRole = interaction.options.getRole("unverified_role", true);
+      const memberRole = interaction.options.getRole("member_role", true);
+      const verifiedRole = interaction.options.getRole("verified_role");
+      const cfg = gd(interaction.guildId).config;
+      cfg.verifyChannelId = channel.id;
+      cfg.unverifiedRoleId = unverifiedRole.id;
+      cfg.memberRoleId = memberRole.id;
+      cfg.verifiedRoleId = verifiedRole?.id || null;
+      await save();
+      const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId))
+        .setTitle(cfg.verificationTitle || "Server Verification")
+        .setDescription(cfg.verificationText || "Click the button below to verify and unlock the server.");
+      const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify_member")
+        .setLabel(cfg.verifyButtonLabel || "Verify").setStyle(ButtonStyle.Success));
+      await channel.send({ embeds: [embed], components: [row] });
+      return interaction.reply({ content: "Verification is set up! The Verify panel was posted in " + channel.toString() + ".\nNew human members receive " + unverifiedRole.toString() + " and get " + memberRole.toString() + (verifiedRole ? " + " + verifiedRole.toString() : "") + " after clicking Verify.", ephemeral: true });
     }
   } catch (error) {
     console.error("Interaction error:", error);
