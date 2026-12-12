@@ -201,8 +201,7 @@ async function onLeave(member) {
   await save();
 }
 function adminOnly(interaction) {
-  return interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
-    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+  return interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
 }
 async function setConfig(interaction, key, value) {
   gd(interaction.guildId).config[key] = value;
