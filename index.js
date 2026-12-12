@@ -281,8 +281,6 @@ async function savePanelSetting(interaction, setting, value) {
 function buildCommands() {
   const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
     .addUserOption(o => o.setName("user").setDescription("Member to check"));
-  const shortInvite = new SlashCommandBuilder().setName("i").setDescription("Show your invite statistics")
-    .addUserOption(o => o.setName("user").setDescription("Member to check"));
   const list = new SlashCommandBuilder().setName("invitelist").setDescription("List members invited by a user")
     .addUserOption(o => o.setName("user").setDescription("Inviter").setRequired(true));
   const board = new SlashCommandBuilder().setName("leaderboard").setDescription("Show invite leaderboard")
@@ -297,7 +295,7 @@ function buildCommands() {
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
         .addChannelOption(o => o.setName("channel").setDescription("Allowed channel").addChannelTypes(ChannelType.GuildText).setRequired(true))));
-  return [invite, shortInvite, list, board, add, clear, panel, setup].map(x => x.toJSON());
+  return [invite, list, board, add, clear, panel, setup].map(x => x.toJSON());
 }
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildInvites,
@@ -414,7 +412,7 @@ client.on("interactionCreate", async interaction => {
     if (configuredChannel && interaction.channelId !== configuredChannel && !adminOnly(interaction)) {
       return interaction.reply({ content: "Commands are available in <#" + configuredChannel + "> only. Administrators can use commands anywhere.", ephemeral: true });
     }
-    if (name === "i" || name === "invite") {
+    if (name === "invite") {
       const target = await memberFrom(interaction.guild, interaction.options.getUser("user") || interaction.user);
       if (!target) return interaction.reply({ content: "Member not found.", ephemeral: true });
       return interaction.reply({ embeds: [profile(target, interaction.user)] });
