@@ -238,8 +238,26 @@ const PANEL_SETTINGS = {
   "bot-role": { label: "Bot role", description: "Role automatically given to bots when they join.", type: "role" },
   "log-channel": { label: "Join log channel", description: "Chooses where member join announcements are sent.", type: "channel" }
 };
-function panelHome(guildId) {
+function panelHome(guildId, guild) {
   const cfg = gd(guildId).config;
+  const channelStatus = id => {
+    if (!id) return "❌ Not configured";
+    const channel = guild?.channels.cache.get(id);
+    return channel?.isTextBased() ? "✅ Connected — <#" + id + ">" : "⚠️ Saved, but channel not found";
+  };
+  const roleStatus = (id, required = true) => {
+    if (!id) return required ? "❌ Not configured" : "➖ Optional — not set";
+    return guild?.roles.cache.has(id) ? "✅ Connected — <@&" + id + ">" : "⚠️ Saved, but role not found";
+  };
+  const inviteCheckStatus = channelStatus(cfg.inviteCommandChannelId);
+  const verifyChannelStatus = channelStatus(cfg.verifyChannelId);
+  const unverifiedStatus = roleStatus(cfg.unverifiedRoleId);
+  const memberStatus = roleStatus(cfg.memberRoleId);
+  const verifiedStatus = roleStatus(cfg.verifiedRoleId, false);
+  const verifyReady = Boolean(cfg.verifyChannelId && guild?.channels.cache.get(cfg.verifyChannelId)?.isTextBased() &&
+    cfg.unverifiedRoleId && guild?.roles.cache.has(cfg.unverifiedRoleId) &&
+    cfg.memberRoleId && guild?.roles.cache.has(cfg.memberRoleId));
+  const logStatus = channelStatus(cfg.logChannelId);
   const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
     .setPlaceholder("Choose a setting — read its description")
     .addOptions(Object.entries(PANEL_SETTINGS).map(([value, item]) => ({
@@ -248,6 +266,14 @@ function panelHome(guildId) {
   const embed = new EmbedBuilder().setColor(embedColor(guildId)).setTitle("Invite Bot — Server Settings")
     .setDescription(
       "**How to use:** Select a setting below. Text settings open a form; role/channel settings open a Discord selector. Changes save automatically.\n\n" +
+      "**Setup connection status**\n" +
+      "**/setup invitecheck** — " + inviteCheckStatus + "\n" +
+      "**/verify setup** — " + (verifyReady ? "✅ Connected — all required channel and roles are configured" : "❌ Incomplete — check the items below") + "\n" +
+      "• Verification channel: " + verifyChannelStatus + "\n" +
+      "• Unverified role: " + unverifiedStatus + "\n" +
+      "• Member role: " + memberStatus + "\n" +
+      "• Verified role: " + verifiedStatus + "\n" +
+      "**Join log setup** — " + logStatus + "\n\n" +
       "**Invite settings**\n" +
       "• Server prefix — changes commands such as -i\n" +
       "• Embed color — changes bot embed color\n" +
@@ -264,13 +290,8 @@ function panelHome(guildId) {
       "**Join logs**\n" +
       "• Join log title/message — customizes join announcements\n" +
       "• Join log channel — where join announcements are sent\n\n" +
-      "**Current setup**\n" +
-      "Prefix: " + (cfg.prefix || PREFIX) + " · Embed color: " + (cfg.embedColor || "#2dd4bf") + "\n" +
-      "Verification channel: " + (cfg.verifyChannelId ? "<#" + cfg.verifyChannelId + ">" : "Not set") + "\n" +
-      "Unverified role: " + (cfg.unverifiedRoleId ? "<@&" + cfg.unverifiedRoleId + ">" : "Not set") + "\n" +
-      "Member role: " + (cfg.memberRoleId ? "<@&" + cfg.memberRoleId + ">" : "Not set") + "\n" +
-      "Verified role: " + (cfg.verifiedRoleId ? "<@&" + cfg.verifiedRoleId + ">" : "Not set") + "\n" +
-      "Join log channel: " + (cfg.logChannelId ? "<#" + cfg.logChannelId + ">" : "Not set")
+      "**Current settings**\n" +
+      "Prefix: " + (cfg.prefix || PREFIX) + " · Embed color: " + (cfg.embedColor || "#2dd4bf")
     );
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] };
 }
@@ -309,8 +330,8 @@ async function savePanelSetting(interaction, setting, value) {
     await channel.send({ embeds: [embed], components: [row] });
     message += " Verification panel posted in " + channel.toString() + ".";
   }
-  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...panelHome(interaction.guildId), ephemeral: true });
-  return interaction.update({ content: message, ...panelHome(interaction.guildId) });
+  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...panelHome(interaction.guildId, interaction.guild), ephemeral: true });
+  return interaction.update({ content: message, ...panelHome(interaction.guildId, interaction.guild) });
 }
 function buildCommands() {
   const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
@@ -403,7 +424,7 @@ client.on("interactionCreate", async interaction => {
     }
     if (interaction.isButton() && interaction.customId === "panel_home") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
-      return interaction.update({ content: "", ...panelHome(interaction.guildId) });
+      return interaction.update({ content: "", ...panelHome(interaction.guildId, interaction.guild) });
     }
     if ((interaction.isRoleSelectMenu() && interaction.customId.startsWith("panel_role:")) ||
         (interaction.isChannelSelectMenu() && interaction.customId.startsWith("panel_channel:"))) {
@@ -459,7 +480,7 @@ client.on("interactionCreate", async interaction => {
     const name = interaction.commandName;
     if (name === "panel") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use /panel.", ephemeral: true });
-      return interaction.reply({ ...panelHome(interaction.guildId), ephemeral: true });
+      return interaction.reply({ ...panelHome(interaction.guildId, interaction.guild), ephemeral: true });
     }
     const configuredChannel = gd(interaction.guildId).config.inviteCommandChannelId;
     if (configuredChannel && interaction.channelId !== configuredChannel && !adminOnly(interaction)) {
