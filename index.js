@@ -43,9 +43,11 @@ function ud(gid, uid) {
   users[uid] ??= { invites: 0, joins: 0, leaves: 0, fake: 0, rejoins: 0, active: false, lastLeave: 0, invitedBy: null, joinTimes: [], rejoinTimes: [], countedInviteActive: false, fakeInviteCounted: false, isFakeInvite: false };
   const u = users[uid];
   u.joinTimes ??= []; u.rejoinTimes ??= [];
-  u.countedInviteActive ??= false;
   u.fakeInviteCounted ??= false;
   u.isFakeInvite ??= false;
+  // Migrate existing active invitees so their next leave removes the active real invite.
+  u.countedInviteActive ??= Boolean(u.active && u.invitedBy && !u.isFakeInvite);
+  u.inviteRejoins ??= 0;
   return u;
 }
 function prefixFor(guildId) { return gd(guildId).config.prefix || PREFIX; }
@@ -59,7 +61,7 @@ function canManageInviteCredits(guildId, member) {
 function recent(list) { return (list || []).filter(t => Date.now() - t <= WEEK).length; }
 function getStats(gid, uid) {
   const u = ud(gid, uid);
-  return { invites: Math.max(0, u.invites || 0), joins: u.joins || 0, leaves: u.leaves || 0, fake: u.fake || 0, rejoins: Math.max(u.rejoins || 0, (u.rejoinTimes || []).length) };
+  return { invites: Math.max(0, u.invites || 0), joins: u.joins || 0, leaves: u.leaves || 0, fake: u.fake || 0, rejoins: u.inviteRejoins || 0 };
 }
 function profile(member, requester) {
   const s = getStats(member.guild.id, member.id);
@@ -187,8 +189,7 @@ async function onJoin(member) {
       inviter.joins = (inviter.joins || 0) + 1;
 
       if (rejoin) {
-        inviter.rejoins = (inviter.rejoins || 0) + 1;
-        inviter.rejoinTimes.push(now);
+        inviter.inviteRejoins = (inviter.inviteRejoins || 0) + 1;
       }
 
       if (fake) {
@@ -232,7 +233,7 @@ async function onJoin(member) {
           { name: "Joins", value: String(inviterId ? ud(member.guild.id, inviterId).joins : 0), inline: true },
           { name: "Left", value: String(inviterId ? ud(member.guild.id, inviterId).leaves : 0), inline: true },
           { name: "Fake", value: String(inviterId ? ud(member.guild.id, inviterId).fake : 0), inline: true },
-          { name: "Rejoins", value: String(inviterId ? ud(member.guild.id, inviterId).rejoins || 0 : 0), inline: true }
+          { name: "Rejoins", value: String(inviterId ? ud(member.guild.id, inviterId).inviteRejoins || 0 : 0), inline: true }
         );
       logChannel.send({ embeds: [embed] }).catch(() => {});
     }
@@ -692,7 +693,7 @@ client.on("interactionCreate", async interaction => {
         d.invites += amount; await save();
         return interaction.reply({ content: "Added " + amount + " invite(s) to <@" + target.id + ">. Total: **" + d.invites + "**." });
       }
-      d.invites = 0; d.joins = 0; d.leaves = 0; d.fake = 0; d.rejoins = 0;
+      d.invites = 0; d.joins = 0; d.leaves = 0; d.fake = 0; d.rejoins = 0; d.inviteRejoins = 0;
       d.joinTimes = []; d.rejoinTimes = []; d.invitedBy = null;
       gd(interaction.guildId).invitees[target.id] = [];
       await save();
