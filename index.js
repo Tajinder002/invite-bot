@@ -189,6 +189,7 @@ async function onJoin(member) {
       inviter.joins = (inviter.joins || 0) + 1;
 
       if (rejoin) {
+        // Returning members count only as a rejoin, never as a second new invite.
         inviter.inviteRejoins = (inviter.inviteRejoins || 0) + 1;
       }
 
@@ -201,8 +202,8 @@ async function onJoin(member) {
         u.isFakeInvite = true;
         u.countedInviteActive = false;
       } else {
-        // A returning real member becomes an active invite again after rejoining.
-        if (!u.countedInviteActive) {
+        // Only first-time real joins add an invite. Rejoins add a rejoin only.
+        if (!rejoin && !u.countedInviteActive) {
           inviter.invites = Math.max(0, inviter.invites || 0) + 1;
           u.countedInviteActive = true;
         }
