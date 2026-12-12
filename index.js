@@ -295,18 +295,71 @@ async function panelHome(guildId, guild) {
     );
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] };
 }
+function settingCategory(setting) {
+  return Object.entries(PANEL_CATEGORIES).find(([, group]) => group.settings.includes(setting))?.[0] || "invites";
+}
+function currentSettingValue(guildId, setting) {
+  const cfg = gd(guildId).config;
+  const keys = {
+    prefix: "prefix", "embed-color": "embedColor", "admin-role": "inviteAdminRoleId",
+    "invite-title": "inviteTitle", "invite-description": "inviteDescription",
+    "invitelist-title": "inviteListTitle", "leaderboard-title": "leaderboardTitle",
+    "verification-title": "verificationTitle", "verification-text": "verificationText",
+    "verify-button": "verifyButtonLabel", "join-log-title": "joinLogTitle",
+    "join-log-text": "joinLogText", "verify-channel": "verifyChannelId",
+    "unverified-role": "unverifiedRoleId", "member-role": "memberRoleId",
+    "verified-role": "verifiedRoleId", "bot-role": "botRoleId", "log-channel": "logChannelId"
+  };
+  const value = cfg[keys[setting]];
+  if (!value) return "Not configured yet";
+  if (setting.endsWith("-role") || setting === "admin-role") return "<@&" + value + ">";
+  if (setting.endsWith("-channel")) return "<#" + value + ">";
+  return "`" + String(value).slice(0, 180) + "`";
+}
 function panelCategory(guildId, category) {
   const group = PANEL_CATEGORIES[category];
   if (!group) throw new Error("Unknown panel category.");
   const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
-    .setPlaceholder("Choose a setting to edit…")
+    .setPlaceholder("Select a setting to edit")
     .addOptions(group.settings.map(value => ({
       label: PANEL_SETTINGS[value].label, value, description: PANEL_SETTINGS[value].description
     })));
+  const lines = group.settings.map((value, index) =>
+    "`" + String(index + 1).padStart(2, "0") + "`  **" + PANEL_SETTINGS[value].label + "**\n      " + currentSettingValue(guildId, value)
+  );
   const embed = new EmbedBuilder().setColor(embedColor(guildId))
-    .setTitle(group.label).setDescription(group.description + "\n\nChoose one setting below. You will be taken directly to its form or selector.");
-  const back = new ButtonBuilder().setCustomId("panel_home").setLabel("← Main panel").setStyle(ButtonStyle.Secondary);
+    .setTitle(group.label)
+    .setDescription(group.description + "\n\n**SETTINGS OVERVIEW**\n" + lines.join("\n\n") +
+      "\n\nSelect a setting from the menu below. Each setting explains what it changes before you save it.");
+  const back = new ButtonBuilder().setCustomId("panel_home").setLabel("← Back to main panel").setStyle(ButtonStyle.Secondary);
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(back)] };
+}
+async function panelSelectionScreen(interaction, setting) {
+  const item = PANEL_SETTINGS[setting];
+  const cfg = gd(interaction.guildId).config;
+  const current = currentSettingValue(interaction.guildId, setting);
+  let selected = current;
+  if (setting.endsWith("-role") || setting === "admin-role") {
+    const id = cfg[({ "admin-role": "inviteAdminRoleId", "unverified-role": "unverifiedRoleId", "member-role": "memberRoleId", "verified-role": "verifiedRoleId", "bot-role": "botRoleId" })[setting]];
+    const role = id ? await interaction.guild.roles.fetch(id).catch(() => null) : null;
+    selected = role ? role.toString() : "Not configured yet";
+  } else if (setting.endsWith("-channel")) {
+    const id = cfg[setting === "verify-channel" ? "verifyChannelId" : "logChannelId"];
+    const channel = id ? await interaction.guild.channels.fetch(id).catch(() => null) : null;
+    selected = channel ? channel.toString() : "Not configured yet";
+  }
+  const embed = new EmbedBuilder().setColor(embedColor(interaction.guildId))
+    .setTitle("⚙️ Edit setting")
+    .setDescription("**" + item.label + "**\n" + item.description +
+      "\n\n**CURRENT VALUE**\n" + selected +
+      "\n\n**NEXT STEP**\n" + (item.type === "role" ? "Choose the role you want the bot to use." :
+        item.type === "channel" ? "Choose the text channel where this feature should work." :
+        "Enter the new value in the form that opens. Your current value will be pre-filled when available.") +
+      "\n\nYour change is saved automatically after you submit.");
+  const back = new ButtonBuilder().setCustomId("panel_category_back:" + settingCategory(setting))
+    .setLabel("← Back to " + PANEL_CATEGORIES[settingCategory(setting)].label.replace(/^\S+\s/, ""))
+    .setStyle(ButtonStyle.Secondary);
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(back)] };
 }
 async function sendVerificationPanel(channel, cfg) {
   const embed = new EmbedBuilder().setColor(embedColor(channel.guild.id))
@@ -350,8 +403,9 @@ async function savePanelSetting(interaction, setting, value) {
     await sendVerificationPanel(channel, cfg);
     message += " Verification panel posted in " + channel.toString() + ".";
   }
-  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...await panelHome(interaction.guildId, interaction.guild), ephemeral: true });
-  return interaction.update({ content: message, ...await panelHome(interaction.guildId, interaction.guild) });
+  const categoryView = panelCategory(interaction.guildId, settingCategory(setting));
+  if (interaction.isModalSubmit()) return interaction.reply({ content: message, ...categoryView, ephemeral: true });
+  return interaction.update({ content: message, ...categoryView });
 }
 function buildCommands() {
   const invite = new SlashCommandBuilder().setName("invite").setDescription("Show invite statistics")
@@ -437,18 +491,21 @@ client.on("interactionCreate", async interaction => {
       if (config.type === "role") {
         const menu = new RoleSelectMenuBuilder().setCustomId("panel_role:" + setting)
           .setPlaceholder("Select " + config.label.toLowerCase()).setMinValues(1).setMaxValues(1);
-        const help = new EmbedBuilder().setColor(embedColor(interaction.guildId)).setTitle(config.label).setDescription(config.description + "\n\nChoose the role below. Press Back to return to settings.");
-        const back = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("panel_home").setLabel("Back to settings").setStyle(ButtonStyle.Secondary));
-        return interaction.update({ content: "", embeds: [help], components: [new ActionRowBuilder().addComponents(menu), back] });
+        const screen = await panelSelectionScreen(interaction, setting);
+        return interaction.update({ content: "", ...screen, components: [...screen.components, new ActionRowBuilder().addComponents(menu)] });
       }
       if (config.type === "channel") {
         const menu = new ChannelSelectMenuBuilder().setCustomId("panel_channel:" + setting)
           .setPlaceholder("Select " + config.label.toLowerCase()).setChannelTypes(ChannelType.GuildText)
           .setMinValues(1).setMaxValues(1);
-        const help = new EmbedBuilder().setColor(embedColor(interaction.guildId)).setTitle(config.label).setDescription(config.description + "\n\nChoose the channel below. Press Back to return to settings.");
-        const back = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("panel_home").setLabel("Back to settings").setStyle(ButtonStyle.Secondary));
-        return interaction.update({ content: "", embeds: [help], components: [new ActionRowBuilder().addComponents(menu), back] });
+        const screen = await panelSelectionScreen(interaction, setting);
+        return interaction.update({ content: "", ...screen, components: [...screen.components, new ActionRowBuilder().addComponents(menu)] });
       }
+    }
+    if (interaction.isButton() && interaction.customId.startsWith("panel_category_back:")) {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      const category = interaction.customId.split(":")[1];
+      return interaction.update({ content: "", ...panelCategory(interaction.guildId, category) });
     }
     if (interaction.isButton() && interaction.customId === "panel_home") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
