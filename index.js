@@ -42,6 +42,8 @@ function ud(gid, uid) {
   u.joinTimes ??= []; u.rejoinTimes ??= [];
   return u;
 }
+function prefixFor(guildId) { return gd(guildId).config.prefix || PREFIX; }
+function embedColor(guildId) { const raw = gd(guildId).config.embedColor || "#2dd4bf"; return /^#[0-9a-f]{6}$/i.test(raw) ? parseInt(raw.slice(1), 16) : 0x2dd4bf; }
 function staff(member) {
   return member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator);
 }
@@ -52,8 +54,10 @@ function getStats(gid, uid) {
 }
 function profile(member, requester) {
   const s = getStats(member.guild.id, member.id);
-  return new EmbedBuilder().setColor(0x2dd4bf).setTitle("Invite log")
-    .setDescription("❯❯ **" + member.user.tag + "** has **" + s.invites + "** invites")
+  const cfg = gd(member.guild.id).config;
+  const description = (cfg.inviteDescription || "❯❯ **{user}** has **{invites}** invites").replaceAll("{user}", member.user.tag).replaceAll("{invites}", String(s.invites)).replaceAll("{joins}", String(s.joins)).replaceAll("{leaves}", String(s.leaves)).replaceAll("{fake}", String(s.fake)).replaceAll("{rejoins}", String(s.rejoins));
+  return new EmbedBuilder().setColor(embedColor(member.guild.id)).setTitle(cfg.inviteTitle || "Invite log")
+    .setDescription(description)
     .addFields(
       { name: "Joins", value: String(s.joins), inline: true },
       { name: "Left", value: String(s.leaves), inline: true },
@@ -80,7 +84,8 @@ async function leaderboard(guild, page) {
     return "**#" + (p * PAGE_SIZE + i + 1) + "** " + (m ? "@" + m.user.username : "<@" + x.id + ">") +
       " — **" + x.invites + "** Invites (" + x.joins + " Joins, " + x.leaves + " Leaves, " + x.fake + " Fakes, " + x.rejoins + " Rejoins)";
   }));
-  const embed = new EmbedBuilder().setColor(0x2dd4bf).setTitle("Invite Leaderboard")
+  const cfg = gd(guild.id).config;
+  const embed = new EmbedBuilder().setColor(embedColor(guild.id)).setTitle(cfg.leaderboardTitle || "Invite Leaderboard")
     .setDescription(lines.join("\n") || "No invite activity yet.")
     .setFooter({ text: "Page " + (p + 1) + "/" + pages }).setTimestamp();
   const buttons = new ActionRowBuilder().addComponents(
@@ -101,8 +106,9 @@ async function inviteList(guild, target, page) {
     const m = await guild.members.fetch(id).catch(() => null);
     return "**#" + (p * PAGE_SIZE + i + 1) + "** • " + (m ? m.user.tag : "<@" + id + ">") + (m ? "" : " (left server)");
   }));
-  const embed = new EmbedBuilder().setColor(0x2dd4bf)
-    .setTitle("Invited list of " + target.user.tag)
+  const cfg = gd(guild.id).config;
+  const embed = new EmbedBuilder().setColor(embedColor(guild.id))
+    .setTitle((cfg.inviteListTitle || "Invited list of {user}").replaceAll("{user}", target.user.tag))
     .setDescription(lines.join("\n") || "No invited players recorded.")
     .setFooter({ text: "Page " + (p + 1) + "/" + pages });
   const row = new ActionRowBuilder().addComponents(
@@ -226,7 +232,17 @@ function buildCommands() {
     .addSubcommand(s => s.setName("log-channel").setDescription("Set invite join/leave log channel")
       .addChannelOption(o => o.setName("channel").setDescription("Log channel").addChannelTypes(ChannelType.GuildText).setRequired(true)))
     .addSubcommand(s => s.setName("verification-text").setDescription("Set verification embed text")
-      .addStringOption(o => o.setName("text").setDescription("Message shown above Verify button").setMaxLength(1000).setRequired(true)));
+      .addStringOption(o => o.setName("text").setDescription("Message shown above Verify button").setMaxLength(1000).setRequired(true)))
+    .addSubcommand(s => s.setName("verification-title").setDescription("Set verification title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
+    .addSubcommand(s => s.setName("verify-button").setDescription("Set Verify button label").addStringOption(o => o.setName("text").setDescription("Button label").setMaxLength(80).setRequired(true)))
+    .addSubcommand(s => s.setName("embed-color").setDescription("Set embed color").addStringOption(o => o.setName("hex").setDescription("Hex color, e.g. #8B5CF6").setRequired(true)))
+    .addSubcommand(s => s.setName("invite-title").setDescription("Set invite statistics title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
+    .addSubcommand(s => s.setName("invite-description").setDescription("Set invite statistics description").addStringOption(o => o.setName("text").setDescription("Tokens: {user} {invites} {joins} {leaves} {fake} {rejoins}").setMaxLength(4000).setRequired(true)))
+    .addSubcommand(s => s.setName("invitelist-title").setDescription("Set invite list title").addStringOption(o => o.setName("text").setDescription("Token: {user}").setMaxLength(256).setRequired(true)))
+    .addSubcommand(s => s.setName("leaderboard-title").setDescription("Set leaderboard title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
+    .addSubcommand(s => s.setName("join-log-title").setDescription("Set join log title").addStringOption(o => o.setName("text").setDescription("Title").setMaxLength(256).setRequired(true)))
+    .addSubcommand(s => s.setName("join-log-text").setDescription("Set join log message").addStringOption(o => o.setName("text").setDescription("Tokens: {member} and {inviter}").setMaxLength(4000).setRequired(true)))
+    .addSubcommand(s => s.setName("prefix").setDescription("Set server prefix").addStringOption(o => o.setName("value").setDescription("Prefix, e.g. !").setMinLength(1).setMaxLength(3).setRequired(true)));
   const setup = new SlashCommandBuilder().setName("setup").setDescription("Configure command channel restrictions")
     .addSubcommandGroup(g => g.setName("invitecheck").setDescription("Invite command channel")
       .addSubcommand(s => s.setName("channel").setDescription("Set the only channel for member invite commands")
@@ -331,6 +347,8 @@ client.on("interactionCreate", async interaction => {
       const channel = interaction.options.getChannel("channel");
       const role = interaction.options.getRole("role");
       const text = interaction.options.getString("text");
+      const hex = interaction.options.getString("hex");
+      const prefixValue = interaction.options.getString("value");
       const keys = {
         "verify-channel": ["verifyChannelId", channel?.id],
         "unverified-role": ["unverifiedRoleId", role?.id],
@@ -338,8 +356,20 @@ client.on("interactionCreate", async interaction => {
         "verified-role": ["verifiedRoleId", role?.id],
         "bot-role": ["botRoleId", role?.id],
         "log-channel": ["logChannelId", channel?.id],
-        "verification-text": ["verificationText", text]
+        "verification-text": ["verificationText", text],
+        "verification-title": ["verificationTitle", text],
+        "verify-button": ["verifyButtonLabel", text],
+        "embed-color": ["embedColor", hex],
+        "invite-title": ["inviteTitle", text],
+        "invite-description": ["inviteDescription", text],
+        "invitelist-title": ["inviteListTitle", text],
+        "leaderboard-title": ["leaderboardTitle", text],
+        "join-log-title": ["joinLogTitle", text],
+        "join-log-text": ["joinLogText", text],
+        "prefix": ["prefix", prefixValue]
       };
+      if (sub === "embed-color" && !/^#?[0-9a-f]{6}$/i.test(hex || "")) return interaction.reply({ content: "Use a six-digit hex color such as #8B5CF6.", ephemeral: true });
+      if (sub === "embed-color" && !hex.startsWith("#")) keys[sub][1] = "#" + hex;
       const [key, value] = keys[sub];
       if (sub === "verify-channel") {
         const cfg = gd(interaction.guildId).config; cfg[key] = value; await save();
@@ -367,8 +397,10 @@ client.on("interactionCreate", async interaction => {
 });
 
 client.on("messageCreate", async message => {
-  if (!message.guild || message.author.bot || !message.content.startsWith(PREFIX)) return;
-  const args = message.content.slice(PREFIX.length).trim().split(/\s+/);
+  if (!message.guild || message.author.bot) return;
+  const activePrefix = prefixFor(message.guild.id);
+  if (!message.content.startsWith(activePrefix)) return;
+  const args = message.content.slice(activePrefix.length).trim().split(/\s+/);
   const cmd = (args.shift() || "").toLowerCase();
   const cfg = gd(message.guild.id).config;
   if (cfg.inviteCommandChannelId && message.channel.id !== cfg.inviteCommandChannelId && !isStaffMessage(message)) {
