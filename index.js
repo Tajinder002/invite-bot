@@ -238,52 +238,75 @@ const PANEL_SETTINGS = {
   "bot-role": { label: "Bot role", description: "Role automatically given to bots when they join.", type: "role" },
   "log-channel": { label: "Join log channel", description: "Chooses where member join announcements are sent.", type: "channel" }
 };
+const PANEL_CATEGORIES = {
+  invites: {
+    label: "📨 Invite settings",
+    description: "Configure invite commands, profile appearance and leaderboard.",
+    settings: ["prefix", "embed-color", "admin-role", "invite-title", "invite-description", "invitelist-title", "leaderboard-title"]
+  },
+  verification: {
+    label: "✅ Verification settings",
+    description: "Configure the verification message, button, channel and roles.",
+    settings: ["verification-title", "verification-text", "verify-button", "verify-channel", "unverified-role", "member-role", "verified-role"]
+  },
+  logs: {
+    label: "📋 Join log settings",
+    description: "Choose where join logs go and customize their message.",
+    settings: ["join-log-title", "join-log-text", "log-channel"]
+  },
+  bots: {
+    label: "🤖 Bot settings",
+    description: "Choose the role automatically assigned to bots.",
+    settings: ["bot-role"]
+  }
+};
 async function panelHome(guildId, guild) {
   const cfg = gd(guildId).config;
-  // Fetch from Discord instead of relying on cache: cached-only checks caused
-  // configured channels/roles to appear disconnected after restarts.
   const getChannel = async id => id ? await guild.channels.fetch(id).catch(() => null) : null;
   const getRole = async id => id ? await guild.roles.fetch(id).catch(() => null) : null;
   const [inviteChannel, verifyChannel, unverifiedRole, memberRole, verifiedRole, logChannel] = await Promise.all([
-    getChannel(cfg.inviteCommandChannelId),
-    getChannel(cfg.verifyChannelId),
-    getRole(cfg.unverifiedRoleId),
-    getRole(cfg.memberRoleId),
-    getRole(cfg.verifiedRoleId),
-    getChannel(cfg.logChannelId)
+    getChannel(cfg.inviteCommandChannelId), getChannel(cfg.verifyChannelId),
+    getRole(cfg.unverifiedRoleId), getRole(cfg.memberRoleId),
+    getRole(cfg.verifiedRoleId), getChannel(cfg.logChannelId)
   ]);
-  const channelLine = (id, item) => !id ? "❌ Not configured" : item?.isTextBased() ? "✅ Connected — <#" + id + ">" : "⚠️ Channel missing or inaccessible";
-  const roleLine = (id, item, optional = false) => !id ? (optional ? "➖ Optional — not set" : "❌ Not configured") : item ? "✅ Connected — <@&" + id + ">" : "⚠️ Role deleted or unavailable";
-  const inviteStatus = channelLine(cfg.inviteCommandChannelId, inviteChannel);
-  const verifyStatus = verifyChannel?.isTextBased() && unverifiedRole && memberRole
-    ? "✅ Connected — all required settings found"
-    : "⚠️ Incomplete — check channel and required roles below";
-  const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
-    .setPlaceholder("Select a setting to edit")
-    .addOptions(Object.entries(PANEL_SETTINGS).map(([value, item]) => ({
+  const channelLine = (id, item) => !id ? "❌ Not set" : item?.isTextBased() ? "✅ <#" + id + ">" : "⚠️ Missing or inaccessible";
+  const roleLine = (id, item, optional = false) => !id ? (optional ? "➖ Optional — not set" : "❌ Not set") : item ? "✅ <@&" + id + ">" : "⚠️ Missing or inaccessible";
+  const verifyReady = verifyChannel?.isTextBased() && unverifiedRole && memberRole;
+  const menu = new StringSelectMenuBuilder().setCustomId("panel_category_select")
+    .setPlaceholder("Choose what you want to configure…")
+    .addOptions(Object.entries(PANEL_CATEGORIES).map(([value, item]) => ({
       label: item.label, value, description: item.description
     })));
   const embed = new EmbedBuilder().setColor(embedColor(guildId))
     .setTitle("⚙️ Server Control Panel")
     .setDescription(
-      "Choose a setting from the menu below. **Text** opens a form; **roles/channels** open a selector. Changes save automatically.\n\n" +
-      "**SETUP STATUS**\n" +
-      "**/setup invitecheck**\n" + inviteStatus + "\n\n" +
-      "**/verify setup**\n" + verifyStatus + "\n" +
-      "• Channel: " + channelLine(cfg.verifyChannelId, verifyChannel) + "\n" +
-      "• Unverified role: " + roleLine(cfg.unverifiedRoleId, unverifiedRole) + "\n" +
-      "• Member role: " + roleLine(cfg.memberRoleId, memberRole) + "\n" +
-      "• Verified role: " + roleLine(cfg.verifiedRoleId, verifiedRole, true) + "\n\n" +
-      "**JOIN LOGS**\n" + channelLine(cfg.logChannelId, logChannel) + "\n\n" +
-      "**QUICK SETTINGS**\n" +
-      "Prefix: `" + (cfg.prefix || PREFIX) + "`  •  Embed color: `" + (cfg.embedColor || "#2dd4bf") + "`"
+      "Welcome to your server settings. Pick a category below, then choose the exact setting you want to change.\n" +
+      "Text settings open a form; roles and channels open Discord selectors. Changes save automatically.\n\n" +
+      "**SETUP CHECKLIST**\n" +
+      "**Invite command channel:** " + channelLine(cfg.inviteCommandChannelId, inviteChannel) + "\n" +
+      "**Verification:** " + (verifyReady ? "✅ Ready" : "⚠️ Needs setup") + "\n" +
+      "　• Channel: " + channelLine(cfg.verifyChannelId, verifyChannel) + "\n" +
+      "　• Unverified role: " + roleLine(cfg.unverifiedRoleId, unverifiedRole) + "\n" +
+      "　• Member role: " + roleLine(cfg.memberRoleId, memberRole) + "\n" +
+      "　• Extra verified role: " + roleLine(cfg.verifiedRoleId, verifiedRole, true) + "\n" +
+      "**Join log channel:** " + channelLine(cfg.logChannelId, logChannel) + "\n\n" +
+      "**CURRENT QUICK SETTINGS**\n" +
+      "Prefix: `" + (cfg.prefix || PREFIX) + "`　•　Embed color: `" + (cfg.embedColor || "#2dd4bf") + "`"
     );
-  embed.addFields(
-    { name: "Invite commands", value: "Edit prefix, embed color, invite profile, list and leaderboard text.", inline: true },
-    { name: "Verification", value: "Edit verification message, button, channel and member roles.", inline: true },
-    { name: "Join logs", value: "Edit join log message, title and destination channel.", inline: true }
-  );
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)] };
+}
+function panelCategory(guildId, category) {
+  const group = PANEL_CATEGORIES[category];
+  if (!group) throw new Error("Unknown panel category.");
+  const menu = new StringSelectMenuBuilder().setCustomId("panel_setting_select")
+    .setPlaceholder("Choose a setting to edit…")
+    .addOptions(group.settings.map(value => ({
+      label: PANEL_SETTINGS[value].label, value, description: PANEL_SETTINGS[value].description
+    })));
+  const embed = new EmbedBuilder().setColor(embedColor(guildId))
+    .setTitle(group.label).setDescription(group.description + "\n\nChoose one setting below. You will be taken directly to its form or selector.");
+  const back = new ButtonBuilder().setCustomId("panel_home").setLabel("← Main panel").setStyle(ButtonStyle.Secondary);
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(back)] };
 }
 async function savePanelSetting(interaction, setting, value) {
   const configKeys = {
@@ -375,6 +398,10 @@ client.on("guildMemberRemove", onLeave);
 
 client.on("interactionCreate", async interaction => {
   try {
+    if (interaction.isStringSelectMenu() && interaction.customId === "panel_category_select") {
+      if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
+      return interaction.update({ content: "", ...panelCategory(interaction.guildId, interaction.values[0]) });
+    }
     if (interaction.isStringSelectMenu() && interaction.customId === "panel_setting_select") {
       if (!adminOnly(interaction)) return interaction.reply({ content: "Only server Administrators can use this panel.", ephemeral: true });
       const setting = interaction.values[0];
