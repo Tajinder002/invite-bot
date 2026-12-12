@@ -226,17 +226,61 @@ async function onJoin(member) {
 
     const logChannel = cfg.logChannelId && member.guild.channels.cache.get(cfg.logChannelId);
     if (logChannel?.isTextBased()) {
-      const creditedInviter = inviterId ? "Invited by <@" + inviterId + ">" : "Invite used: unknown";
-      const embed = new EmbedBuilder().setColor(embedColor(member.guild.id)).setTitle(cfg.joinLogTitle || "Invite log")
-        .setDescription((cfg.joinLogText || "<@{member}> joined.\\n{inviter}").replaceAll("{member}", member.id).replaceAll("{inviter}", creditedInviter))
+      const creditedInviter = inviterId ? "<@" + inviterId + ">" : "Invite source unavailable";
+      const inviter = inviterId ? ud(member.guild.id, inviterId) : null;
+      const accountCreated = Math.floor((member.user.createdTimestamp || now) / 1000);
+      const status = rejoin ? "↩️ RETURNING MEMBER" : fake ? "🆕 NEW ACCOUNT" : "✨ NEW MEMBER";
+      const customMessage = cfg.joinLogText
+        ? cfg.joinLogText.replaceAll("{member}", member.id).replaceAll("{inviter}", creditedInviter)
+        : (rejoin
+          ? "Welcome back, <@" + member.id + ">! This member has returned to the server."
+          : "Welcome <@" + member.id + ">! A new member just joined the community.");
+
+      const embed = new EmbedBuilder()
+        .setColor(embedColor(member.guild.id))
+        .setAuthor({
+          name: member.guild.name + " • MEMBER ACTIVITY",
+          iconURL: member.guild.iconURL({ extension: "png", size: 128 }) || undefined
+        })
+        .setTitle(cfg.joinLogTitle || status)
+        .setDescription(customMessage + "\n\n" + status)
         .setThumbnail(member.displayAvatarURL({ extension: "png", size: 256 }))
         .addFields(
-          { name: "Joins", value: String(inviterId ? ud(member.guild.id, inviterId).joins : 0), inline: true },
-          { name: "Left", value: String(inviterId ? ud(member.guild.id, inviterId).leaves : 0), inline: true },
-          { name: "Fake", value: String(inviterId ? ud(member.guild.id, inviterId).fake : 0), inline: true },
-          { name: "Rejoins", value: String(inviterId ? ud(member.guild.id, inviterId).inviteRejoins || 0 : 0), inline: true }
+          {
+            name: "👤 MEMBER",
+            value: "<@" + member.id + ">\n`" + member.user.tag + "`",
+            inline: true
+          },
+          {
+            name: "🎟️ INVITED BY",
+            value: creditedInviter,
+            inline: true
+          },
+          {
+            name: "🗓️ ACCOUNT CREATED",
+            value: "<t:" + accountCreated + ":D>\n<t:" + accountCreated + ":R>",
+            inline: true
+          }
         );
-      logChannel.send({ embeds: [embed] }).catch(() => {});
+
+      if (inviter) {
+        embed.addFields({
+          name: "📊 INVITER STATISTICS",
+          value:
+            "**Active invites:** " + Math.max(0, inviter.invites || 0) +
+            "   •   **Joins:** " + (inviter.joins || 0) + "\n" +
+            "**Left:** " + (inviter.leaves || 0) +
+            "   •   **Fake:** " + (inviter.fake || 0) +
+            "   •   **Rejoins:** " + (inviter.inviteRejoins || 0),
+          inline: false
+        });
+      }
+
+      embed
+        .setFooter({ text: "INVITE TRACKER • " + member.guild.memberCount + " MEMBERS" })
+        .setTimestamp();
+
+      logChannel.send({ embeds: [embed] }).catch(e => console.error("Join log send failed:", e.message));
     }
   });
 }
